@@ -69,6 +69,16 @@ protected:
 
 	float					m_flDelayedFire;
 	bool					m_bShotDelayed;
+EHANDLE		m_hWarpChargeSprite;
+	EHANDLE		m_hWarpPinchSprite;
+	float		m_flWarpChargeStart;
+
+	void		StartWarpChargeEffect( CBasePlayer *pPlayer );
+	void		StopWarpChargeEffect( void );
+	void		FireWarpCannon( CBasePlayer *pPlayer );
+
+public:
+	virtual bool	Holster( CBaseCombatWeapon *pSwitchingTo = NULL );
 	int						m_nVentPose;
 	
 	DECLARE_ACTTABLE();
