@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Corrigir NDK r19c e completar weapon_ar2.cpp automaticamente
+      - name: Corrigir NDK r19c e completar weapon_ar2.cpp
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -183,32 +183,30 @@ jobs:
 
           with open(cpp, "w", encoding="utf-8") as f:
               f.write(txt)
-          print("weapon_ar2.cpp corrigido com sucesso.")
           PYEOF
 
-      - name: Configurar e Compilar libserver.so
+      - name: Configurar, Compilar tudo e reduzir tamanho (.so)
         run: |
           export ANDROID_NDK_HOME="$HOME/android-ndk-r19c"
           export ANDROID_NDK="$HOME/android-ndk-r19c"
 
-          if ! python3 ./waf configure -T release --togles --disable-warns --skip-sdl2-sanity-check --android=${{ inputs.arch }},clang,21 --build-games=hl2; then
-            echo "=== ULTIMAS LINHAS DO CONFIG.LOG ==="
-            tail -n 45 build/config.log || true
-            exit 1
-          fi
+          python3 ./waf configure -T release --togles --disable-warns --skip-sdl2-sanity-check --android=${{ inputs.arch }},clang,21 --build-games=hl2
+          python3 ./waf build -j$(nproc)
 
-          SERVER_TARGET=$(python3 ./waf list 2>/dev/null | tr -d "' " | grep -E '(^|/)server(_hl2)?$' | head -n 1 || true)
-          if [ -n "$SERVER_TARGET" ]; then
-            echo "Compilando alvo: $SERVER_TARGET"
-            python3 ./waf build -j$(nproc) --targets="$SERVER_TARGET"
+          mkdir -p out_libs
+          find build -type f -name "*.so" -exec cp -f {} out_libs/ \;
+
+          if [ "${{ inputs.arch }}" = "aarch64" ]; then
+            STRIP_BIN="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/aarch64-linux-android/bin/strip"
           else
-            python3 ./waf build -j$(nproc)
+            STRIP_BIN="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/arm-linux-androideabi/bin/strip"
           fi
+          "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
+          ls -lh out_libs/
 
-      - name: Salvar arquivo pronto (libserver.so)
+      - name: Salvar todas as bibliotecas (.so)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-warp-mod-${{ inputs.arch }}
+          name: hl2-warp-libs-${{ inputs.arch }}
           if-no-files-found: error
-          path: |
-            **/libserver.so
+          path: out_libs/*.so
