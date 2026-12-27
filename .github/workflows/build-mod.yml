@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Warp Cannon V6 na AR2
+      - name: Configurar NDK r19c e aplicar Warp Cannon V7 na AR2
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -125,6 +125,7 @@ jobs:
               ("m_hWarpBlackSprite",     "\tEHANDLE\t\tm_hWarpBlackSprite;"),
               ("m_hWarpBlackAuraSprite", "\tEHANDLE\t\tm_hWarpBlackAuraSprite;"),
               ("m_hWarpHaloSprite",      "\tEHANDLE\t\tm_hWarpHaloSprite;"),
+              ("m_hWarpMidHaloSprite",   "\tEHANDLE\t\tm_hWarpMidHaloSprite;"),
               ("m_hWarpCoreSprite",      "\tEHANDLE\t\tm_hWarpCoreSprite;"),
               ("m_hWarpGuideBeam",       "\tEHANDLE\t\tm_hWarpGuideBeam;"),
               ("m_hWarpLight",           "\tEHANDLE\t\tm_hWarpLight;"),
@@ -188,14 +189,15 @@ jobs:
           )
 
           warp_defines = textwrap.dedent("""
-          #define WARP_CHARGE_TIME    1.35f
-          #define WARP_PINCH_END      0.46f
-          #define WARP_DARK_PEAK      0.44f
-          #define WARP_BLUE_START     0.50f
-          #define WARP_DARK_END       0.74f
-          #define WARP_PHASE2_START   0.70f
-          #define WARP_COOLDOWN_TIME  1.05f
-          #define WARP_LIGHT_FADE     0.50f
+          #define WARP_CHARGE_TIME    1.55f
+          #define WARP_PINCH_END      0.55f
+          #define WARP_DARK_START     0.15f
+          #define WARP_DARK_PEAK      0.72f
+          #define WARP_DARK_END       1.12f
+          #define WARP_BLUE_START     0.98f
+          #define WARP_PHASE2_START   1.05f
+          #define WARP_COOLDOWN_TIME  1.85f
+          #define WARP_LIGHT_FADE     1.10f
           #define WARP_BEAM_MATERIAL  "effects/blueblacklargebeam.vmt"
           #define WARP_BEAM_OUTER     "effects/blueblacklargebeam.vmt"
           #define WARP_BEAM_MID       "sprites/physbeam.vmt"
@@ -265,15 +267,15 @@ jobs:
                   count=1
               )
 
-          warp_v6_code = textwrap.dedent("""
+          warp_v7_code = textwrap.dedent("""
           static Vector GetWarpMuzzlePos( CBasePlayer *pPlayer )
           {
           	Vector vecSrc = pPlayer->Weapon_ShootPosition();
           	Vector vecForward, vecRight, vecUp;
           	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
 
-          	// Alinhado diretamente com a ponta do cano da AR2 em primeira pessoa
-          	Vector vecMuzzle = vecSrc + ( vecForward * 26.0f ) + ( vecRight * 9.8f ) - ( vecUp * 6.8f );
+          	// Alinhado exatamente na boca do cano da AR2
+          	Vector vecMuzzle = vecSrc + ( vecForward * 26.0f ) + ( vecRight * 10.2f ) - ( vecUp * 7.0f );
 
           	trace_t trWall;
           	UTIL_TraceLine( vecSrc, vecMuzzle, MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trWall );
@@ -304,10 +306,10 @@ jobs:
           	m_bWarpPhase2Started = false;
           	m_flWarpCooldownEnd = 0.0f;
           	m_flWarpChargeStart = gpGlobals->curtime;
-          	m_flNextChargeShake = gpGlobals->curtime + 0.28f;
+          	m_flNextChargeShake = gpGlobals->curtime + 0.35f;
           	m_flDelayedFire = gpGlobals->curtime + WARP_CHARGE_TIME;
           	m_flNextPrimaryAttack = m_flDelayedFire + 0.65f;
-          	m_flNextSecondaryAttack = m_flDelayedFire + 1.25f;
+          	m_flNextSecondaryAttack = m_flDelayedFire + 1.90f;
 
           	SendWeaponAnim( ACT_VM_FIDGET );
           	EmitSound( "npc/strider/charging.wav" );
@@ -323,38 +325,38 @@ jobs:
           	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
           	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
 
-          	// Distorcao bem contida apenas ao redor do cano (sem deformar predios/ceu)
+          	// Distorcao contida ao redor do cano durante a succao inicial
           	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, vecMuzzle + ( vecForward * 3.0f ), false );
           	if ( pPinch )
           	{
           		pPinch->SetMoveType( MOVETYPE_NONE );
           		pPinch->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
           		pPinch->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
-          		pPinch->SetScale( 0.08f );
+          		pPinch->SetScale( 0.075f );
           		m_hWarpPinchSprite = pPinch;
           	}
 
-          	// Halo negro suave contido no cano (sem tampar a tela)
-          	CSprite *pBlackAura = CSprite::SpriteCreate( WARP_BLACK_AURA_MAT, vecMuzzle + ( vecForward * 1.5f ), false );
+          	// Nevoa escura externa macia (comeca invisivel e surge suavemente sem borda dura)
+          	CSprite *pBlackAura = CSprite::SpriteCreate( WARP_BLACK_AURA_MAT, vecMuzzle + ( vecForward * 2.0f ), false );
           	if ( pBlackAura )
           	{
           		pBlackAura->SetMoveType( MOVETYPE_NONE );
           		pBlackAura->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          		pBlackAura->SetTransparency( kRenderTransTexture, 2, 4, 12, 220, kRenderFxNone );
-          		pBlackAura->SetBrightness( 220 );
-          		pBlackAura->SetScale( 0.06f );
+          		pBlackAura->SetTransparency( kRenderTransTexture, 4, 6, 16, 0, kRenderFxNone );
+          		pBlackAura->SetBrightness( 0 );
+          		pBlackAura->SetScale( 0.10f );
           		m_hWarpBlackAuraSprite = pBlackAura;
           	}
 
-          	// Esfera preta central oficial do Strider (strider_blackball)
+          	// Nucleo escuro suave do Strider (translucido para nao parecer adesivo preto)
           	CSprite *pBlack = CSprite::SpriteCreate( WARP_BLACK_MAT, vecMuzzle, false );
           	if ( pBlack )
           	{
           		pBlack->SetMoveType( MOVETYPE_NONE );
           		pBlack->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          		pBlack->SetTransparency( kRenderTransTexture, 4, 4, 12, 255, kRenderFxNone );
-          		pBlack->SetBrightness( 255 );
-          		pBlack->SetScale( 0.04f );
+          		pBlack->SetTransparency( kRenderTransTexture, 4, 6, 18, 0, kRenderFxNone );
+          		pBlack->SetBrightness( 0 );
+          		pBlack->SetScale( 0.05f );
           		m_hWarpBlackSprite = pBlack;
           	}
           }
@@ -367,11 +369,12 @@ jobs:
           		&m_hWarpBlackSprite,
           		&m_hWarpBlackAuraSprite,
           		&m_hWarpHaloSprite,
+          		&m_hWarpMidHaloSprite,
           		&m_hWarpCoreSprite,
           		&m_hWarpGuideBeam,
           		&m_hWarpLight
           	};
-          	for ( int i = 0; i < 8; i++ )
+          	for ( int i = 0; i < 9; i++ )
           	{
           		if ( handles[i]->Get() )
           		{
@@ -399,7 +402,7 @@ jobs:
           		if ( gpGlobals->curtime >= m_flNextChargeShake )
           		{
           			m_flNextChargeShake = gpGlobals->curtime + 0.08f;
-          			float flIntensity = clamp( flElapsed / WARP_CHARGE_TIME, 0.1f, 1.0f ) * 0.38f;
+          			float flIntensity = clamp( flElapsed / WARP_CHARGE_TIME, 0.1f, 1.0f ) * 0.35f;
           			pPlayer->ViewPunch( QAngle(
           				random->RandomFloat( -flIntensity, flIntensity ),
           				random->RandomFloat( -flIntensity, flIntensity ),
@@ -407,7 +410,7 @@ jobs:
           			) );
           		}
 
-          		// 1) Distorcao compacta de succao (0.00s -> 0.46s)
+          		// 1) Distorcao compacta (0.00s -> 0.55s)
           		if ( m_hWarpPinchSprite.Get() )
           		{
           			if ( flElapsed >= WARP_PINCH_END )
@@ -420,44 +423,52 @@ jobs:
           				float flPinchFrac = clamp( flElapsed / WARP_PINCH_END, 0.0f, 1.0f );
           				CSprite *pPinch = static_cast<CSprite*>( m_hWarpPinchSprite.Get() );
           				pPinch->SetAbsOrigin( vecMuzzle + ( vecForward * 3.0f ) );
-          				pPinch->SetScale( 0.08f - flPinchFrac * 0.065f );
+          				pPinch->SetScale( 0.075f - flPinchFrac * 0.06f );
           			}
           		}
 
-          		// 2) Esfera de escuridao: cresce contida no cano (0.00s -> 0.44s) e implode (0.44s -> 0.74s)
+          		// 2) Escuridao macia: surge suave (0.15s -> 0.72s) e expande dissipando (0.72s -> 1.12s)
           		if ( flElapsed < WARP_DARK_END )
           		{
-          			float flCoreScale = 0.04f;
-          			float flAuraScale = 0.06f;
-          			float flDarkFade = 1.0f;
+          			float flCoreScale = 0.05f;
+          			float flAuraScale = 0.10f;
+          			int iCoreAlpha = 0;
+          			int iAuraAlpha = 0;
 
-          			if ( flElapsed <= WARP_DARK_PEAK )
+          			if ( flElapsed >= WARP_DARK_START )
           			{
-          				float flGrow = clamp( flElapsed / WARP_DARK_PEAK, 0.0f, 1.0f );
-          				flCoreScale = 0.04f + flGrow * 0.22f;
-          				flAuraScale = 0.06f + flGrow * 0.28f;
-          			}
-          			else
-          			{
-          				float flImplode = clamp( (flElapsed - WARP_DARK_PEAK) / (WARP_DARK_END - WARP_DARK_PEAK), 0.0f, 1.0f );
-          				flCoreScale = 0.26f - flImplode * 0.23f;
-          				flAuraScale = 0.34f - flImplode * 0.30f;
-          				flDarkFade = 1.0f - flImplode;
+          				if ( flElapsed <= WARP_DARK_PEAK )
+          				{
+          					float flDarkIn = clamp( (flElapsed - WARP_DARK_START) / (WARP_DARK_PEAK - WARP_DARK_START), 0.0f, 1.0f );
+          					flCoreScale = 0.05f + flDarkIn * 0.19f;
+          					flAuraScale = 0.10f + flDarkIn * 0.32f;
+          					iCoreAlpha = (int)( flDarkIn * 195.0f );
+          					iAuraAlpha = (int)( flDarkIn * 125.0f );
+          				}
+          				else
+          				{
+          					float flDarkExpand = clamp( (flElapsed - WARP_DARK_PEAK) / (WARP_DARK_END - WARP_DARK_PEAK), 0.0f, 1.0f );
+          					float flDarkFade = 1.0f - flDarkExpand;
+          					flCoreScale = 0.24f + flDarkExpand * 0.20f;
+          					flAuraScale = 0.42f + flDarkExpand * 0.38f;
+          					iCoreAlpha = (int)( 195.0f * flDarkFade );
+          					iAuraAlpha = (int)( 125.0f * flDarkFade );
+          				}
           			}
 
           			if ( m_hWarpBlackAuraSprite.Get() )
           			{
           				CSprite *pBlackAura = static_cast<CSprite*>( m_hWarpBlackAuraSprite.Get() );
-          				pBlackAura->SetAbsOrigin( vecMuzzle + ( vecForward * 1.5f ) );
+          				pBlackAura->SetAbsOrigin( vecMuzzle + ( vecForward * 2.0f ) );
           				pBlackAura->SetScale( flAuraScale );
-          				pBlackAura->SetBrightness( (int)( 225.0f * flDarkFade ) );
+          				pBlackAura->SetBrightness( iAuraAlpha );
           			}
           			if ( m_hWarpBlackSprite.Get() )
           			{
           				CSprite *pBlack = static_cast<CSprite*>( m_hWarpBlackSprite.Get() );
           				pBlack->SetAbsOrigin( vecMuzzle );
           				pBlack->SetScale( flCoreScale );
-          				pBlack->SetBrightness( (int)( 255.0f * flDarkFade ) );
+          				pBlack->SetBrightness( iCoreAlpha );
           			}
           		}
           		else
@@ -466,31 +477,44 @@ jobs:
           			if ( m_hWarpBlackAuraSprite.Get() ) { UTIL_Remove( m_hWarpBlackAuraSprite.Get() ); m_hWarpBlackAuraSprite = NULL; }
           		}
 
-          		// 3) Energia azul-royal surgindo enquanto a escuridao implode (0.50s -> 1.35s)
+          		// 3) Halo azul-royal gigante surgindo quando a escuridao dissipa (0.98s -> 1.55s)
           		if ( flElapsed >= WARP_BLUE_START )
           		{
           			if ( !m_bWarpBlueStarted )
           			{
           				m_bWarpBlueStarted = true;
 
-          				CSprite *pHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + ( vecForward * 2.0f ), false );
+          				// Aura externa azul-royal bem grande (estilo Strider)
+          				CSprite *pHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + ( vecForward * 2.5f ), false );
           				if ( pHalo )
           				{
           					pHalo->SetMoveType( MOVETYPE_NONE );
           					pHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          					pHalo->SetTransparency( kRenderTransAdd, 18, 60, 255, 60, kRenderFxNoDissipation );
-          					pHalo->SetBrightness( 60 );
-          					pHalo->SetScale( 0.40f );
+          					pHalo->SetTransparency( kRenderTransAdd, 32, 62, 255, 110, kRenderFxNoDissipation );
+          					pHalo->SetBrightness( 110 );
+          					pHalo->SetScale( 0.85f );
           					m_hWarpHaloSprite = pHalo;
           				}
 
-          				// Luz azul suave posicionada a frente do cano (sem estourar a AR2 para branco)
+          				// Camada azul eletrica intermediaria
+          				CSprite *pMidHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + ( vecForward * 1.5f ), false );
+          				if ( pMidHalo )
+          				{
+          					pMidHalo->SetMoveType( MOVETYPE_NONE );
+          					pMidHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pMidHalo->SetTransparency( kRenderTransAdd, 75, 130, 255, 130, kRenderFxNoDissipation );
+          					pMidHalo->SetBrightness( 130 );
+          					pMidHalo->SetScale( 0.35f );
+          					m_hWarpMidHaloSprite = pMidHalo;
+          				}
+
+          				// Luz dinamica azul suave na arma
           				CBaseEntity *pLight = CreateEntityByName( "light_dynamic" );
           				if ( pLight )
           				{
           					pLight->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
-          					pLight->KeyValue( "_light", "20 65 255 255" );
-          					pLight->KeyValue( "distance", "95" );
+          					pLight->KeyValue( "_light", "28 72 255 255" );
+          					pLight->KeyValue( "distance", "110" );
           					pLight->KeyValue( "brightness", "1" );
           					pLight->KeyValue( "style", "0" );
           					DispatchSpawn( pLight );
@@ -501,12 +525,20 @@ jobs:
           			}
 
           			float flBlueFrac = clamp( (flElapsed - WARP_BLUE_START) / (WARP_CHARGE_TIME - WARP_BLUE_START), 0.0f, 1.0f );
+          			int iBlueBright = (int)( 110.0f + clamp( flBlueFrac * 2.5f, 0.0f, 1.0f ) * 145.0f );
           			if ( m_hWarpHaloSprite.Get() )
           			{
           				CSprite *pHalo = static_cast<CSprite*>( m_hWarpHaloSprite.Get() );
-          				pHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 2.0f ) );
-          				pHalo->SetScale( 0.40f + flBlueFrac * 1.35f );
-          				pHalo->SetBrightness( (int)( 70.0f + clamp( flBlueFrac * 2.0f, 0.0f, 1.0f ) * 185.0f ) );
+          				pHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 2.5f ) );
+          				pHalo->SetScale( 0.85f + flBlueFrac * 1.90f );
+          				pHalo->SetBrightness( iBlueBright );
+          			}
+          			if ( m_hWarpMidHaloSprite.Get() )
+          			{
+          				CSprite *pMidHalo = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() );
+          				pMidHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 1.5f ) );
+          				pMidHalo->SetScale( 0.35f + flBlueFrac * 0.78f );
+          				pMidHalo->SetBrightness( iBlueBright );
           			}
           			if ( m_hWarpLight.Get() )
           			{
@@ -514,7 +546,7 @@ jobs:
           			}
           		}
 
-          		// 4) Nucleo branco + flare do Strider + raio guia bem fino (0.70s -> 1.35s)
+          		// 4) Nucleo branco intenso + fio fino de mira nos 0.50s finais (1.05s -> 1.55s)
           		if ( flElapsed >= WARP_PHASE2_START )
           		{
           			float flPhase2Frac = clamp( (flElapsed - WARP_PHASE2_START) / (WARP_CHARGE_TIME - WARP_PHASE2_START), 0.0f, 1.0f );
@@ -528,9 +560,9 @@ jobs:
           				{
           					pFlare->SetMoveType( MOVETYPE_NONE );
           					pFlare->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          					pFlare->SetTransparency( kRenderTransAdd, 85, 165, 255, 255, kRenderFxNoDissipation );
+          					pFlare->SetTransparency( kRenderTransAdd, 100, 170, 255, 255, kRenderFxNoDissipation );
           					pFlare->SetBrightness( 255 );
-          					pFlare->SetScale( 0.16f );
+          					pFlare->SetScale( 0.18f );
           					m_hWarpChargeSprite = pFlare;
           				}
 
@@ -541,23 +573,24 @@ jobs:
           					pCore->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
           					pCore->SetTransparency( kRenderTransAdd, 255, 255, 255, 255, kRenderFxNoDissipation );
           					pCore->SetBrightness( 255 );
-          					pCore->SetScale( 0.14f );
+          					pCore->SetScale( 0.18f );
           					m_hWarpCoreSprite = pCore;
           				}
 
+          				// Fio azul-claro bem fino e discreto travando no alvo (igual ao Strider)
           				Vector vecSrc = pPlayer->Weapon_ShootPosition();
           				Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
           				trace_t tr;
           				UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
 
-          				CBeam *pGuide = CBeam::BeamCreate( WARP_BEAM_CORE, 0.50f );
+          				CBeam *pGuide = CBeam::BeamCreate( WARP_BEAM_CORE, 0.25f );
           				if ( pGuide )
           				{
           					pGuide->PointsInit( vecMuzzle, tr.endpos );
-          					pGuide->SetColor( 175, 225, 255 );
-          					pGuide->SetBrightness( 235 );
+          					pGuide->SetColor( 135, 195, 255 );
+          					pGuide->SetBrightness( 165 );
           					pGuide->SetNoise( 0.0f );
-          					pGuide->SetEndWidth( 0.60f );
+          					pGuide->SetEndWidth( 0.30f );
           					m_hWarpGuideBeam = pGuide;
           				}
           			}
@@ -566,13 +599,13 @@ jobs:
           			{
           				CSprite *pFlare = static_cast<CSprite*>( m_hWarpChargeSprite.Get() );
           				pFlare->SetAbsOrigin( vecMuzzle + ( vecForward * 1.0f ) );
-          				pFlare->SetScale( 0.16f + flPhase2Frac * 0.34f );
+          				pFlare->SetScale( 0.18f + flPhase2Frac * 0.36f );
           			}
           			if ( m_hWarpCoreSprite.Get() )
           			{
           				CSprite *pCore = static_cast<CSprite*>( m_hWarpCoreSprite.Get() );
           				pCore->SetAbsOrigin( vecMuzzle );
-          				pCore->SetScale( 0.14f + flPhase2Frac * 0.28f );
+          				pCore->SetScale( 0.18f + flPhase2Frac * 0.34f );
           			}
           			if ( m_hWarpGuideBeam.Get() )
           			{
@@ -584,14 +617,14 @@ jobs:
           				CBeam *pGuide = static_cast<CBeam*>( m_hWarpGuideBeam.Get() );
           				pGuide->SetStartPos( vecMuzzle );
           				pGuide->SetEndPos( tr.endpos );
-          				pGuide->SetWidth( 0.50f + flPhase2Frac * 0.30f );
-          				pGuide->SetEndWidth( 0.60f + flPhase2Frac * 0.35f );
+          				pGuide->SetWidth( 0.25f + flPhase2Frac * 0.18f );
+          				pGuide->SetEndWidth( 0.30f + flPhase2Frac * 0.22f );
           			}
           		}
           	}
           	else if ( m_flWarpCooldownEnd > 0.0f )
           	{
-          		// Fase final: brilho no cano apaga suavemente em 1.05s e a luz dinamica some em 0.50s
+          		// Fase final: brilho azul-branco no cano esfriando devagar por 1.85s (igual ao Strider)
           		float flTimeLeft = m_flWarpCooldownEnd - gpGlobals->curtime;
           		float flRemain = flTimeLeft / WARP_COOLDOWN_TIME;
           		if ( flRemain <= 0.0f )
@@ -602,26 +635,35 @@ jobs:
           		else
           		{
           			flRemain = clamp( flRemain, 0.0f, 1.0f );
-          			int iBright = (int)( 255.0f * flRemain );
+          			float flCurve = flRemain * ( 0.35f + 0.65f * flRemain );
+          			int iBright = (int)( 255.0f * flCurve );
+
           			if ( m_hWarpHaloSprite.Get() )
           			{
           				CSprite *pHalo = static_cast<CSprite*>( m_hWarpHaloSprite.Get() );
-          				pHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 2.0f ) );
-          				pHalo->SetScale( 0.08f + flRemain * 1.55f );
+          				pHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 2.5f ) );
+          				pHalo->SetScale( 0.12f + flCurve * 2.55f );
           				pHalo->SetBrightness( iBright );
+          			}
+          			if ( m_hWarpMidHaloSprite.Get() )
+          			{
+          				CSprite *pMidHalo = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() );
+          				pMidHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 1.5f ) );
+          				pMidHalo->SetScale( 0.06f + flCurve * 1.05f );
+          				pMidHalo->SetBrightness( iBright );
           			}
           			if ( m_hWarpChargeSprite.Get() )
           			{
           				CSprite *pFlare = static_cast<CSprite*>( m_hWarpChargeSprite.Get() );
           				pFlare->SetAbsOrigin( vecMuzzle + ( vecForward * 1.0f ) );
-          				pFlare->SetScale( 0.04f + flRemain * 0.42f );
+          				pFlare->SetScale( 0.04f + flCurve * 0.48f );
           				pFlare->SetBrightness( iBright );
           			}
           			if ( m_hWarpCoreSprite.Get() )
           			{
           				CSprite *pCore = static_cast<CSprite*>( m_hWarpCoreSprite.Get() );
           				pCore->SetAbsOrigin( vecMuzzle );
-          				pCore->SetScale( 0.03f + flRemain * 0.36f );
+          				pCore->SetScale( 0.04f + flCurve * 0.46f );
           				pCore->SetBrightness( iBright );
           			}
           			if ( m_hWarpLight.Get() )
@@ -637,7 +679,7 @@ jobs:
           					float flLightFrac = 1.0f - clamp( flSinceFire / WARP_LIGHT_FADE, 0.0f, 1.0f );
           					m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
           					variant_t vDist;
-          					vDist.SetFloat( 95.0f * flLightFrac );
+          					vDist.SetFloat( 110.0f * flLightFrac );
           					m_hWarpLight.Get()->AcceptInput( "distance", this, this, vDist, 0 );
           				}
           			}
@@ -694,32 +736,32 @@ jobs:
           	pPlayer->ViewPunch( QAngle( -9.5f, random->RandomFloat( -2.0f, 2.0f ), 0.0f ) );
           	pPlayer->ApplyAbsVelocityImpulse( -vecAiming * 250.0f );
 
-          	color32 warpFlash = { 170, 210, 255, 55 };
-          	UTIL_ScreenFade( pPlayer, warpFlash, 0.22f, 0.0f, FFADE_IN );
+          	color32 warpFlash = { 160, 200, 255, 35 };
+          	UTIL_ScreenFade( pPlayer, warpFlash, 0.16f, 0.0f, FFADE_IN );
 
           	Vector vecMuzzlePos = GetWarpMuzzlePos( pPlayer );
 
-          	// Feixe do disparo em 3 camadas
-          	CBeam *pOuter = CBeam::BeamCreate( WARP_BEAM_OUTER, 6.0f );
+          	// Feixe do disparo rapido e seco (sem ficar congelado no ar ao virar a camera)
+          	CBeam *pOuter = CBeam::BeamCreate( WARP_BEAM_OUTER, 5.5f );
           	if ( pOuter )
           	{
           		pOuter->PointsInit( vecMuzzlePos, tr.endpos );
-          		pOuter->SetColor( 80, 165, 255 );
+          		pOuter->SetColor( 75, 155, 255 );
           		pOuter->SetBrightness( 255 );
           		pOuter->SetNoise( 0.8f );
-          		pOuter->SetEndWidth( 17.0f );
-          		pOuter->LiveForTime( 0.45f );
+          		pOuter->SetEndWidth( 16.0f );
+          		pOuter->LiveForTime( 0.26f );
           	}
 
-          	CBeam *pMid = CBeam::BeamCreate( WARP_BEAM_MID, 3.4f );
+          	CBeam *pMid = CBeam::BeamCreate( WARP_BEAM_MID, 3.2f );
           	if ( pMid )
           	{
           		pMid->PointsInit( vecMuzzlePos, tr.endpos );
           		pMid->SetColor( 50, 130, 255 );
           		pMid->SetBrightness( 255 );
-          		pMid->SetNoise( 1.3f );
-          		pMid->SetEndWidth( 10.0f );
-          		pMid->LiveForTime( 0.38f );
+          		pMid->SetNoise( 1.2f );
+          		pMid->SetEndWidth( 9.5f );
+          		pMid->LiveForTime( 0.21f );
           	}
 
           	CBeam *pCore = CBeam::BeamCreate( WARP_BEAM_CORE, 1.6f );
@@ -730,7 +772,7 @@ jobs:
           		pCore->SetBrightness( 255 );
           		pCore->SetNoise( 0.1f );
           		pCore->SetEndWidth( 4.4f );
-          		pCore->LiveForTime( 0.32f );
+          		pCore->LiveForTime( 0.16f );
           	}
 
           #if HAS_NATIVE_CONCUSSIVE_BLAST
@@ -771,8 +813,8 @@ jobs:
           	if ( pImpactGlow )
           	{
           		pImpactGlow->SetTransparency( kRenderTransAdd, 45, 115, 255, 255, kRenderFxNoDissipation );
-          		pImpactGlow->SetScale( 2.4f );
-          		pImpactGlow->Expand( 13.0f, 750.0f );
+          		pImpactGlow->SetScale( 2.6f );
+          		pImpactGlow->Expand( 14.0f, 750.0f );
           	}
 
           	if ( tr.m_pEnt && tr.m_pEnt != pPlayer )
@@ -790,11 +832,11 @@ jobs:
           }
           """)
 
-          txt = txt.rstrip() + "\n\n" + warp_v6_code + "\n"
+          txt = txt.rstrip() + "\n\n" + warp_v7_code + "\n"
 
           with open(cpp_path, "w", encoding="utf-8") as f:
               f.write(txt)
-          print("Warp Cannon V6 aplicado com sucesso!")
+          print("Warp Cannon V7 aplicado com sucesso!")
           PYEOF
 
       - name: Compilar apenas libserver.so (rapido)
@@ -816,9 +858,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/libserver.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so V6
+      - name: Salvar libserver.so V7
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-warp-v6-${{ inputs.arch }}
+          name: hl2-warp-v7-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/libserver.so
