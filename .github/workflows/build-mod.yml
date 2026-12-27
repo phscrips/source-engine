@@ -83,10 +83,10 @@ jobs:
           def remove_func(text, sig_regex):
               m = re.search(sig_regex, text)
               if not m:
-                  return text, -1
+                  return text
               brace_start = text.find("{", m.end() - 1)
               if brace_start == -1:
-                  return text, -1
+                  return text
               depth = 0
               i = brace_start
               while i < len(text):
@@ -95,9 +95,9 @@ jobs:
                   elif text[i] == "}":
                       depth -= 1
                       if depth == 0:
-                          return text[:m.start()] + text[i + 1:], m.start()
+                          return text[:m.start()] + text[i + 1:]
                   i += 1
-              return text, -1
+              return text
 
           # 1) Atualizar weapon_ar2.h
           h_path = "game/server/hl2/weapon_ar2.h"
@@ -168,6 +168,27 @@ jobs:
               else:
                   txt = inc_block + txt
 
+          warp_defines = textwrap.dedent("""
+          #define WARP_CHARGE_TIME    1.45f
+          #define WARP_PHASE1_TIME    0.78f
+          #define WARP_COOLDOWN_TIME  1.25f
+          #define WARP_BEAM_MATERIAL  "effects/blueblacklargebeam.vmt"
+          #define WARP_BEAM_OUTER     "effects/blueblacklargebeam.vmt"
+          #define WARP_BEAM_MID       "sprites/physbeam.vmt"
+          #define WARP_BEAM_CORE      "sprites/laserbeam.vmt"
+          #define WARP_MUZZLE_MAT     "effects/strider_muzzle.vmt"
+          #define WARP_GLOW_MAT       "sprites/glow01.vmt"
+          #define WARP_BLACK_MAT      "particle/particle_smokegrenade.vmt"
+          #define WARP_PINCH_MAT      "effects/strider_pinch_dudv.vmt"
+          #define WARP_BULGE_MAT      "effects/strider_bulge_dudv.vmt"
+          """)
+          if '#include "tier0/memdbgon.h"' in txt:
+              txt = txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + warp_defines, 1)
+          elif '#include "weapon_ar2.h"' in txt:
+              txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + warp_defines, 1)
+          else:
+              txt = warp_defines + "\n" + txt
+
           # Remover versoes anteriores das funcoes do Warp Cannon
           funcs_to_replace = [
               r'static\s+void\s+WarpCannonConcussiveBlast\s*\([^)]*\)\s*\{',
@@ -180,11 +201,12 @@ jobs:
               r'void\s+CWeaponAR2::DelayedAttack\s*\([^)]*\)\s*\{',
               r'void\s+CWeaponAR2::FireWarpCannon\s*\([^)]*\)\s*\{',
           ]
-          insert_pos = -1
           for sig in funcs_to_replace:
-              txt, pos = remove_func(txt, sig)
-              if pos != -1 and (insert_pos == -1 or pos < insert_pos):
-                  insert_pos = pos
+              while True:
+                  new_txt = remove_func(txt, sig)
+                  if new_txt == txt:
+                      break
+                  txt = new_txt
 
           # Injetar chamada continua em ItemPostFrame
           if "UpdateWarpCannonEffects();" not in txt:
@@ -219,18 +241,6 @@ jobs:
               )
 
           warp_v2_code = textwrap.dedent("""
-          #define WARP_CHARGE_TIME    1.45f
-          #define WARP_PHASE1_TIME    0.78f
-          #define WARP_COOLDOWN_TIME  1.25f
-          #define WARP_BEAM_OUTER     "effects/blueblacklargebeam.vmt"
-          #define WARP_BEAM_MID       "sprites/physbeam.vmt"
-          #define WARP_BEAM_CORE      "sprites/laserbeam.vmt"
-          #define WARP_MUZZLE_MAT     "effects/strider_muzzle.vmt"
-          #define WARP_GLOW_MAT       "sprites/glow01.vmt"
-          #define WARP_BLACK_MAT      "particle/particle_smokegrenade.vmt"
-          #define WARP_PINCH_MAT      "effects/strider_pinch_dudv.vmt"
-          #define WARP_BULGE_MAT      "effects/strider_bulge_dudv.vmt"
-
           static Vector GetWarpMuzzlePos( CBasePlayer *pPlayer )
           {
           	Vector vecSrc = pPlayer->Weapon_ShootPosition();
@@ -497,7 +507,7 @@ jobs:
 
           	Vector vecMuzzlePos = GetWarpMuzzlePos( pPlayer );
 
-          	// Camada 1: feixe grosso externo do Strider (sem deformar em cone)
+          	// Camada 1: feixe grosso externo do Strider
           	CBeam *pOuter = CBeam::BeamCreate( WARP_BEAM_OUTER, 14.0f );
           	if ( pOuter )
           	{
@@ -533,7 +543,7 @@ jobs:
           		pCore->LiveForTime( 0.45f );
           	}
 
-          	// Impacto: explosao concussiva, clarão azul e onda de distorcao grande
+          	// Impacto: explosao concussiva, clarao azul e onda de distorcao grande
           	CEffectData data;
           	data.m_vOrigin = tr.endpos;
           	data.m_vNormal = tr.plane.normal;
@@ -556,7 +566,7 @@ jobs:
           		pImpactGlow->Expand( 10.0f, 700.0f );
           	}
 
-          	// Dano direto altissimo + dano em area com desintegracao (sem auto-dano letal no jogador)
+          	// Dano direto altissimo + dano em area com desintegracao (sem auto-dano letal)
           	if ( tr.m_pEnt && tr.m_pEnt != pPlayer )
           	{
           		CTakeDamageInfo directDmg( this, pPlayer, 500.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
@@ -572,10 +582,7 @@ jobs:
           }
           """)
 
-          if insert_pos != -1:
-              txt = txt[:insert_pos] + "\n" + warp_v2_code + "\n" + txt[insert_pos:]
-          else:
-              txt = txt + "\n" + warp_v2_code + "\n"
+          txt = txt.rstrip() + "\n\n" + warp_v2_code + "\n"
 
           with open(cpp_path, "w", encoding="utf-8") as f:
               f.write(txt)
