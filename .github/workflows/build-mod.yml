@@ -21,53 +21,25 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Detectar e instalar NDK compativel
+      - name: Instalar dependencias e Android NDK r10e
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3 build-essential pkg-config unzip curl
-
-          python3 - << 'EOF' > ndk_choice.env
-          import glob, re
-
-          block = ""
-          for path in glob.glob("**/android.py", recursive=True):
-              with open(path, "r", errors="ignore") as f:
-                  content = f.read()
-              if "Unknown NDK revision" in content:
-                  idx = content.find("Unknown NDK revision")
-                  block = content[max(0, idx - 2500):idx]
-                  break
-
-          if re.search(r'(?:==|<=|>=|\(|\[|,)\s*[\'"]?r?19\b', block):
-              ndk, tc = "r19c", "clang"
-          elif re.search(r'(?:==|<=|>=|\(|\[|,)\s*[\'"]?r?20\b', block):
-              ndk, tc = "r20b", "clang"
-          elif re.search(r'(?:==|<=|>=|\(|\[|,)\s*[\'"]?r?18\b', block):
-              ndk, tc = "r18b", "clang"
-          elif re.search(r'(?:==|<=|>=|\(|\[|,)\s*[\'"]?r?10\b', block):
-              ndk, tc = "r10e", "4.9"
-          else:
-              ndk, tc = "r19c", "clang"
-
-          print(f"NDK_VER={ndk}")
-          print(f"TOOLCHAIN={tc}")
-          EOF
-
-          cat ndk_choice.env
-          . ./ndk_choice.env
-          echo "NDK_VER=$NDK_VER" >> "$GITHUB_ENV"
-          echo "TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
-
-          curl -fL -o ndk.zip "https://dl.google.com/android/repository/android-ndk-${NDK_VER}-linux-x86_64.zip"
-          unzip -q ndk.zip -d "$HOME"
-          rm ndk.zip
+          sudo apt-get install -y python3 build-essential pkg-config unzip p7zip-full curl
+          if curl -fL -o ndk.zip "https://dl.google.com/android/repository/android-ndk-r10e-linux-x86_64.zip"; then
+            unzip -q ndk.zip -d "$HOME"
+            rm ndk.zip
+          else
+            curl -fL -o ndk.bin "https://dl.google.com/android/ndk/android-ndk-r10e-linux-x86_64.bin"
+            7z x -y ndk.bin -o"$HOME" > /dev/null
+            rm ndk.bin
+          fi
 
       - name: Configurar e Compilar libserver.so
         run: |
-          export ANDROID_NDK_HOME="$HOME/android-ndk-${NDK_VER}"
-          export ANDROID_NDK="$HOME/android-ndk-${NDK_VER}"
+          export ANDROID_NDK_HOME="$HOME/android-ndk-r10e"
+          export ANDROID_NDK="$HOME/android-ndk-r10e"
 
-          if ! python3 ./waf configure -T release --togles --disable-warns --skip-sdl2-sanity-check --android=${{ inputs.arch }},${TOOLCHAIN},21 --build-games=hl2; then
+          if ! python3 ./waf configure -T release --togles --disable-warns --skip-sdl2-sanity-check --android=${{ inputs.arch }},4.9,21 --build-games=hl2; then
             echo "=== ULTIMAS LINHAS DO CONFIG.LOG ==="
             tail -n 40 build/config.log || true
             exit 1
@@ -76,9 +48,9 @@ jobs:
           SERVER_TARGET=$(python3 ./waf list | tr -d "'" | grep -E '^(server|hl2/server|hl2_server|server_hl2)$' | head -n 1 || true)
           if [ -n "$SERVER_TARGET" ]; then
             echo "Compilando alvo: $SERVER_TARGET"
-            python3 ./waf build --targets="$SERVER_TARGET"
+            python3 ./waf build -j$(nproc) --targets="$SERVER_TARGET"
           else
-            python3 ./waf build
+            python3 ./waf build -j$(nproc)
           fi
 
       - name: Salvar arquivo pronto (libserver.so)
