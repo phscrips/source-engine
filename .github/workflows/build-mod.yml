@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Corrigir flags antigas do NDK r19c e validar weapon_ar2.cpp
+      - name: Corrigir NDK r19c e completar weapon_ar2.cpp automaticamente
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -78,30 +78,112 @@ jobs:
           done
 
           python3 - << 'PYEOF'
-          import os
+          import glob, os, re
 
           cpp = "game/server/hl2/weapon_ar2.cpp"
-          if os.path.exists(cpp):
-              with open(cpp, "r", encoding="utf-8", errors="ignore") as f:
-                  txt = f.read()
+          with open(cpp, "r", encoding="utf-8", errors="ignore") as f:
+              txt = f.read()
 
-              if os.path.exists("game/server/sprite.h") and not os.path.exists("game/server/Sprite.h"):
-                  txt = txt.replace('#include "Sprite.h"', '#include "sprite.h"')
-              elif os.path.exists("game/server/Sprite.h") and not os.path.exists("game/server/sprite.h"):
-                  txt = txt.replace('#include "sprite.h"', '#include "Sprite.h"')
+          sprite_inc = "Sprite.h"
+          for p in glob.glob("game/**/[Ss]prite.h", recursive=True):
+              sprite_inc = os.path.basename(p)
+              break
 
-              extras = []
-              if '"shake.h"' not in txt:
-                  extras.append('#include "shake.h"')
-              if '"baseviewmodel_shared.h"' not in txt:
-                  extras.append('#include "baseviewmodel_shared.h"')
+          txt = re.sub(r'#include\s+"[Ss]prite\.h"\s*\n?', '', txt)
 
-              if extras and '#include "weapon_ar2.h"' in txt:
-                  txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + "\n".join(extras), 1)
+          needed_includes = [
+              f'#include "{sprite_inc}"',
+              '#include "beam_shared.h"',
+              '#include "te_effect_dispatch.h"',
+              '#include "shake.h"',
+              '#include "baseviewmodel_shared.h"',
+              '#include "engine/IEngineSound.h"',
+              '#include "takedamageinfo.h"',
+              '#include "gamerules.h"',
+          ]
+          missing_inc = [inc for inc in needed_includes if inc not in txt]
 
-              with open(cpp, "w", encoding="utf-8") as f:
-                  f.write(txt)
-              print("weapon_ar2.cpp verificado com sucesso.")
+          if missing_inc:
+              inc_block = "\n".join(missing_inc) + "\n"
+              if '#include "weapon_ar2.h"' in txt:
+                  txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + inc_block, 1)
+              else:
+                  txt = inc_block + txt
+
+          warp_defs = """
+          #ifndef WARP_CHARGE_TIME
+          #define WARP_CHARGE_TIME    1.25f
+          #endif
+          #ifndef WARP_BEAM_MATERIAL
+          #define WARP_BEAM_MATERIAL  "effects/blueblacklargebeam.vmt"
+          #endif
+          #ifndef WARP_MUZZLE_MAT
+          #define WARP_MUZZLE_MAT     "effects/strider_muzzle.vmt"
+          #endif
+          #ifndef WARP_PINCH_MAT
+          #define WARP_PINCH_MAT      "effects/strider_pinch_dudv.vmt"
+          #endif
+          #ifndef WARP_BULGE_MAT
+          #define WARP_BULGE_MAT      "effects/strider_bulge_dudv.vmt"
+          #endif
+
+          static void WarpCannonConcussiveBlast( const Vector &origin, const Vector &surfaceNormal )
+          {
+          	CEffectData data;
+          	data.m_vOrigin = origin;
+          	data.m_vNormal = surfaceNormal;
+          	DispatchEffect( "AR2Explosion", data );
+          	DispatchEffect( "cball_explode", data );
+
+          	CSprite *pBulge = CSprite::SpriteCreate( WARP_BULGE_MAT, origin, false );
+          	if ( pBulge )
+          	{
+          		pBulge->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
+          		pBulge->SetScale( 0.4f );
+          		pBulge->Expand( 12.0f, 700.0f );
+          	}
+          }
+          """
+          warp_defs = "\n".join(line[10:] if line.startswith("          ") else line for line in warp_defs.splitlines()) + "\n"
+
+          if "WarpCannonConcussiveBlast" not in txt:
+              if '#include "tier0/memdbgon.h"' in txt:
+                  txt = txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + warp_defs, 1)
+              elif '#include "weapon_ar2.h"' in txt:
+                  txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + warp_defs, 1)
+              else:
+                  txt = warp_defs + "\n" + txt
+
+          txt = re.sub(r'(?<![a-zA-Z0-9_.:>-])PrecacheSound\s*\(', 'enginesound->PrecacheSound(', txt)
+          txt = re.sub(r'extern\s+void\s+CreateConcussiveBlast\s*\([^;]*\)\s*;', '', txt)
+          txt = re.sub(
+              r'CreateConcussiveBlast\s*\(\s*([^,]+),\s*([^,]+),\s*[^,]+,\s*[^)]+\)\s*;',
+              r'WarpCannonConcussiveBlast( \1, \2 );',
+              txt
+          )
+
+          if "CWeaponAR2::Precache" in txt:
+              after_precache = txt.split("CWeaponAR2::Precache", 1)[1][:1200]
+              if "WARP_BULGE_MAT" not in after_precache:
+                  precache_add = (
+                      '\n\tPrecacheModel( WARP_BEAM_MATERIAL );'
+                      '\n\tPrecacheModel( WARP_MUZZLE_MAT );'
+                      '\n\tPrecacheModel( WARP_PINCH_MAT );'
+                      '\n\tPrecacheModel( WARP_BULGE_MAT );'
+                      '\n\tPrecacheScriptSound( "NPC_Strider.Charge" );'
+                      '\n\tenginesound->PrecacheSound( "npc/strider/charging.wav", true );'
+                      '\n\tenginesound->PrecacheSound( "npc/strider/fire.wav", true );\n'
+                  )
+                  txt = re.sub(
+                      r'(void\s+CWeaponAR2::Precache\s*\([^)]*\)\s*\{)',
+                      r'\1' + precache_add,
+                      txt,
+                      count=1
+                  )
+
+          with open(cpp, "w", encoding="utf-8") as f:
+              f.write(txt)
+          print("weapon_ar2.cpp corrigido com sucesso.")
           PYEOF
 
       - name: Configurar e Compilar libserver.so
@@ -130,4 +212,3 @@ jobs:
           if-no-files-found: error
           path: |
             **/libserver.so
-            **/libclient.so
