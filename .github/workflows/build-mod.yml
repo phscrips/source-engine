@@ -30,7 +30,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
-          python3 ./waf configure --togles --android=${{ inputs.arch }},host,21 -8 --build-games=hl2
+          python3 ./waf configure -T release --togles --disable-warns --android=${{ inputs.arch }},clang,21 --build-games=hl2
           python3 ./waf build
 
       - name: Salvar arquivos prontos (.so)
