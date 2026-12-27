@@ -446,10 +446,10 @@ jobs:
           				}
           				else
           				{
-          					float pPinch = clamp( flElapsed / WARP_PINCH_END, 0.0f, 1.0f );
+          					float flPinch = clamp( flElapsed / WARP_PINCH_END, 0.0f, 1.0f );
           					CSprite *pPinch = static_cast<CSprite*>( m_hWarpPinchSprite.Get() );
           					pPinch->SetAbsOrigin( vecMuzzle + ( vecForward * 8.0f ) );
-          					pPinch->SetScale( 0.36f - pPinch * 0.30f );
+          					pPinch->SetScale( 0.36f - flPinch * 0.30f );
           				}
           			}
 
