@@ -1,0 +1,42 @@
+name: Compilar Mod HL2 Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitetura do celular (aarch64 = 64-bit, armeabi-v7a-hard = 32-bit)'
+        required: true
+        default: 'aarch64'
+        type: choice
+        options:
+          - aarch64
+          - armeabi-v7a-hard
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Baixar codigo do mod
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Instalar dependencias basicas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 pkg-config
+
+      - name: Configurar e Compilar HL2 para Android
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          python3 ./waf configure --togles --android=${{ inputs.arch }},host,21 -8 --build-games=hl2
+          python3 ./waf build
+
+      - name: Salvar arquivos prontos (.so)
+        uses: actions/upload-artifact@v4
+        with:
+          name: hl2-warp-mod-${{ inputs.arch }}
+          path: |
+            **/libserver.so
+            **/libclient.so
