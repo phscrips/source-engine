@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Warp/Armor/Ammo/Ammo2
+      - name: Configurar NDK r19c e corrigir duplicacao do botao no Mod Menu
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -80,966 +80,7 @@ jobs:
           python3 - << 'PYEOF'
           import glob, os, re, textwrap
 
-          def remove_func(text, sig_regex):
-              m = re.search(sig_regex, text)
-              if not m:
-                  return text
-              brace_start = text.find("{", m.end() - 1)
-              if brace_start == -1:
-                  return text
-              depth = 0
-              i = brace_start
-              while i < len(text):
-                  if text[i] == "{":
-                      depth += 1
-                  elif text[i] == "}":
-                      depth -= 1
-                      if depth == 0:
-                          return text[:m.start()] + text[i + 1:]
-                  i += 1
-              return text
-
-          # =====================================================================
-          # 1) WARP CANNON (OFF/ON) EM weapon_ar2.h E weapon_ar2.cpp
-          # =====================================================================
-          has_native_concussive = False
-          wscript_txt = ""
-          for ws in glob.glob("game/server/**/wscript", recursive=True):
-              with open(ws, "r", encoding="utf-8", errors="ignore") as f:
-                  wscript_txt += f.read() + "\n"
-          for p in glob.glob("game/server/hl2/*.cpp"):
-              with open(p, "r", encoding="utf-8", errors="ignore") as f:
-                  if "void CreateConcussiveBlast(" in f.read():
-                      fname = os.path.basename(p)
-                      if fname in wscript_txt or fname == "npc_strider.cpp":
-                          has_native_concussive = True
-                          break
-
-          h_path = "game/server/hl2/weapon_ar2.h"
-          with open(h_path, "r", encoding="utf-8", errors="ignore") as f:
-              h_txt = f.read()
-
-          needed_members = [
-              ("m_hWarpChargeSprite",    "\tEHANDLE\t\tm_hWarpChargeSprite;"),
-              ("m_hWarpPinchSprite",     "\tEHANDLE\t\tm_hWarpPinchSprite;"),
-              ("m_hWarpBlackSprite",     "\tEHANDLE\t\tm_hWarpBlackSprite;"),
-              ("m_hWarpBlackAuraSprite", "\tEHANDLE\t\tm_hWarpBlackAuraSprite;"),
-              ("m_hWarpHaloSprite",      "\tEHANDLE\t\tm_hWarpHaloSprite;"),
-              ("m_hWarpMidHaloSprite",   "\tEHANDLE\t\tm_hWarpMidHaloSprite;"),
-              ("m_hWarpCoreSprite",      "\tEHANDLE\t\tm_hWarpCoreSprite;"),
-              ("m_hWarpGuideBeam",       "\tEHANDLE\t\tm_hWarpGuideBeam;"),
-              ("m_hWarpLight",           "\tEHANDLE\t\tm_hWarpLight;"),
-              ("m_flWarpChargeStart",    "\tfloat\t\tm_flWarpChargeStart;"),
-              ("m_flWarpCooldownEnd",    "\tfloat\t\tm_flWarpCooldownEnd;"),
-              ("m_flNextChargeShake",    "\tfloat\t\tm_flNextChargeShake;"),
-              ("m_bWarpShotActive",      "\tbool\t\tm_bWarpShotActive;"),
-              ("m_bWarpDarkStarted",     "\tbool\t\tm_bWarpDarkStarted;"),
-              ("m_bWarpBlueStarted",     "\tbool\t\tm_bWarpBlueStarted;"),
-              ("m_bWarpPhase2Started",   "\tbool\t\tm_bWarpPhase2Started;"),
-              ("StartWarpChargeEffect",  "\tvoid\t\tStartWarpChargeEffect( CBasePlayer *pPlayer );"),
-              ("StopWarpChargeEffect",   "\tvoid\t\tStopWarpChargeEffect( void );"),
-              ("UpdateWarpCannonEffects","\tvoid\t\tUpdateWarpCannonEffects( void );"),
-              ("FireWarpCannon",         "\tvoid\t\tFireWarpCannon( CBasePlayer *pPlayer );"),
-          ]
-          missing_h = [decl for key, decl in needed_members if key not in h_txt]
-          if missing_h:
-              anchor = "m_flWarpChargeStart;" if "m_flWarpChargeStart;" in h_txt else "m_bShotDelayed;"
-              h_txt = h_txt.replace(anchor, anchor + "\n" + "\n".join(missing_h), 1)
-          if "Holster(" not in h_txt:
-              h_txt = h_txt.replace("m_bShotDelayed;", "m_bShotDelayed;\npublic:\n\tvirtual bool\tHolster( CBaseCombatWeapon *pSwitchingTo = NULL );\nprivate:", 1)
-
-          with open(h_path, "w", encoding="utf-8") as f:
-              f.write(h_txt)
-
-          cpp_path = "game/server/hl2/weapon_ar2.cpp"
-          with open(cpp_path, "r", encoding="utf-8", errors="ignore") as f:
-              txt = f.read()
-
-          sprite_inc = "Sprite.h"
-          for p in glob.glob("game/**/[Ss]prite.h", recursive=True):
-              sprite_inc = os.path.basename(p)
-              break
-
-          txt = re.sub(r'#include\s+"[Ss]prite\.h"\s*\n?', '', txt)
-          txt = re.sub(r'extern\s+void\s+CreateConcussiveBlast\s*\([^;]*\)\s*;', '', txt)
-          txt = re.sub(r'#define\s+(?:WARP_|HAS_NATIVE_CONCUSSIVE)[A-Z0-9_]*[^\n]*\n?', '', txt)
-
-          needed_includes = [
-              f'#include "{sprite_inc}"',
-              '#include "beam_shared.h"',
-              '#include "te_effect_dispatch.h"',
-              '#include "shake.h"',
-              '#include "baseviewmodel_shared.h"',
-              '#include "engine/IEngineSound.h"',
-              '#include "takedamageinfo.h"',
-              '#include "gamerules.h"',
-              '#include "prop_combine_ball.h"',
-              '#include "soundent.h"',
-          ]
-          missing_inc = [inc for inc in needed_includes if inc not in txt]
-          if missing_inc:
-              inc_block = "\n".join(missing_inc) + "\n"
-              if '#include "weapon_ar2.h"' in txt:
-                  txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + inc_block, 1)
-              else:
-                  txt = inc_block + txt
-
-          concussive_decl = (
-              "#define HAS_NATIVE_CONCUSSIVE_BLAST 1\n"
-              "extern void CreateConcussiveBlast( const Vector &origin, const Vector &surfaceNormal, CBaseEntity *pOwner, float magnitude );\n"
-              if has_native_concussive
-              else "#define HAS_NATIVE_CONCUSSIVE_BLAST 0\n"
-          )
-
-          warp_defines = textwrap.dedent(r"""
-          ConVar mod_warp_cannon( "mod_warp_cannon", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Ativa o Warp Cannon no tiro secundario da AR2 (0=Orbe normal, 1=Warp Cannon)" );
-
-          #define WARP_CHARGE_TIME    1.55f
-          #define WARP_PINCH_END      0.55f
-          #define WARP_DARK_START     0.12f
-          #define WARP_DARK_PEAK      0.72f
-          #define WARP_DARK_END       1.08f
-          #define WARP_BLUE_START     0.95f
-          #define WARP_PHASE2_START   1.05f
-          #define WARP_COOLDOWN_TIME  1.85f
-          #define WARP_LIGHT_FADE     1.10f
-          #define WARP_BEAM_MATERIAL  "effects/blueblacklargebeam.vmt"
-          #define WARP_BEAM_OUTER     "effects/blueblacklargebeam.vmt"
-          #define WARP_BEAM_MID       "sprites/physbeam.vmt"
-          #define WARP_BEAM_CORE      "sprites/laserbeam.vmt"
-          #define WARP_MUZZLE_MAT     "effects/strider_muzzle.vmt"
-          #define WARP_GLOW_MAT       "sprites/glow01.vmt"
-          #define WARP_BLACK_MAT      "sprites/strider_blackball.vmt"
-          #define WARP_BLACK_AURA_MAT "sprites/steam1.vmt"
-          #define WARP_PINCH_MAT      "effects/strider_pinch_dudv.vmt"
-          #define WARP_BULGE_MAT      "effects/strider_bulge_dudv.vmt"
-          """) + concussive_decl
-
-          if "ConVar mod_warp_cannon" not in txt:
-              if '#include "tier0/memdbgon.h"' in txt:
-                  txt = txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + warp_defines, 1)
-              elif '#include "weapon_ar2.h"' in txt:
-                  txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + warp_defines, 1)
-              else:
-                  txt = warp_defines + "\n" + txt
-
-          funcs_to_replace = [
-              r'static\s+void\s+WarpCannonConcussiveBlast\s*\([^)]*\)\s*\{',
-              r'static\s+Vector\s+GetWarpMuzzlePos\s*\([^)]*\)\s*\{',
-              r'void\s+CWeaponAR2::UpdateWarpCannonEffects\s*\([^)]*\)\s*\{',
-              r'void\s+CWeaponAR2::SecondaryAttack\s*\([^)]*\)\s*\{',
-              r'void\s+CWeaponAR2::StartWarpChargeEffect\s*\([^)]*\)\s*\{',
-              r'void\s+CWeaponAR2::StopWarpChargeEffect\s*\([^)]*\)\s*\{',
-              r'bool\s+CWeaponAR2::Holster\s*\([^)]*\)\s*\{',
-              r'void\s+CWeaponAR2::DelayedAttack\s*\([^)]*\)\s*\{',
-              r'void\s+CWeaponAR2::FireWarpCannon\s*\([^)]*\)\s*\{',
-          ]
-          for sig in funcs_to_replace:
-              while True:
-                  new_txt = remove_func(txt, sig)
-                  if new_txt == txt:
-                      break
-                  txt = new_txt
-
-          if "UpdateWarpCannonEffects();" not in txt:
-              txt = re.sub(
-                  r'(void\s+CWeaponAR2::ItemPostFrame\s*\([^)]*\)\s*\{)',
-                  r'\1\n\tUpdateWarpCannonEffects();\n',
-                  txt,
-                  count=1
-              )
-
-          txt = re.sub(r'(?<![a-zA-Z0-9_.:>-])PrecacheSound\s*\(', 'enginesound->PrecacheSound(', txt)
-          precache_add = textwrap.dedent(r"""
-          	PrecacheModel( "effects/blueblacklargebeam.vmt" );
-          	PrecacheModel( "effects/strider_muzzle.vmt" );
-          	PrecacheModel( "effects/strider_pinch_dudv.vmt" );
-          	PrecacheModel( "effects/strider_bulge_dudv.vmt" );
-          	PrecacheModel( "sprites/strider_blackball.vmt" );
-          	PrecacheModel( "sprites/steam1.vmt" );
-          	PrecacheModel( "sprites/physbeam.vmt" );
-          	PrecacheModel( "sprites/laserbeam.vmt" );
-          	PrecacheModel( "sprites/glow01.vmt" );
-          	PrecacheScriptSound( "NPC_Strider.Charge" );
-          	PrecacheScriptSound( "NPC_Strider.Fire" );
-          	enginesound->PrecacheSound( "npc/strider/charging.wav", true );
-          	enginesound->PrecacheSound( "npc/strider/fire.wav", true );
-          """)
-          if "sprites/strider_blackball.vmt" not in txt.split("CWeaponAR2::Precache", 1)[-1][:1800]:
-              txt = re.sub(
-                  r'(void\s+CWeaponAR2::Precache\s*\([^)]*\)\s*\{)',
-                  r'\1' + precache_add,
-                  txt,
-                  count=1
-              )
-
-          warp_toggle_code = textwrap.dedent(r"""
-          static Vector GetWarpMuzzlePos( CBasePlayer *pPlayer )
-          {
-          	Vector vecSrc = pPlayer->Weapon_ShootPosition();
-          	Vector vecForward, vecRight, vecUp;
-          	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
-
-          	Vector vecMuzzle = vecSrc + ( vecForward * 26.0f ) + ( vecRight * 10.2f ) - ( vecUp * 7.0f );
-
-          	trace_t trWall;
-          	UTIL_TraceLine( vecSrc, vecMuzzle, MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trWall );
-          	if ( trWall.fraction < 1.0f )
-          		return trWall.endpos - ( vecForward * 2.5f );
-
-          	return vecMuzzle;
-          }
-
-          void CWeaponAR2::SecondaryAttack( void )
-          {
-          	if ( m_bShotDelayed )
-          		return;
-
-          	CBasePlayer *pPlayer = ToBasePlayer( GetOwner() );
-          	if ( !pPlayer )
-          		return;
-
-          	if ( pPlayer->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
-          	{
-          		WeaponSound( EMPTY );
-          		m_flNextSecondaryAttack = gpGlobals->curtime + 0.5f;
-          		return;
-          	}
-
-          	// Modo desligado: dispara o orbe de energia normal do HL2
-          	if ( !mod_warp_cannon.GetBool() )
-          	{
-          		m_bWarpShotActive = false;
-          		m_flWarpCooldownEnd = 0.0f;
-          		StopWarpChargeEffect();
-
-          		m_bShotDelayed = true;
-          		m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flDelayedFire = gpGlobals->curtime + 0.5f;
-
-          		SendWeaponAnim( ACT_VM_FIDGET );
-          		WeaponSound( SPECIAL1 );
-          		return;
-          	}
-
-          	// Modo ligado: dispara o Warp Cannon V8 do Strider
-          	m_bWarpShotActive = true;
-          	m_bShotDelayed = true;
-          	m_bWarpDarkStarted = false;
-          	m_bWarpBlueStarted = false;
-          	m_bWarpPhase2Started = false;
-          	m_flWarpCooldownEnd = 0.0f;
-          	m_flWarpChargeStart = gpGlobals->curtime;
-          	m_flNextChargeShake = gpGlobals->curtime + 0.35f;
-          	m_flDelayedFire = gpGlobals->curtime + WARP_CHARGE_TIME;
-          	m_flNextPrimaryAttack = m_flDelayedFire + 0.65f;
-          	m_flNextSecondaryAttack = m_flDelayedFire + 1.90f;
-
-          	SendWeaponAnim( ACT_VM_FIDGET );
-          	EmitSound( "npc/strider/charging.wav" );
-
-          	StartWarpChargeEffect( pPlayer );
-          }
-
-          void CWeaponAR2::StartWarpChargeEffect( CBasePlayer *pPlayer )
-          {
-          	StopWarpChargeEffect();
-
-          	Vector vecForward, vecRight, vecUp;
-          	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
-          	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
-
-          	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, vecMuzzle + ( vecForward * 3.0f ), false );
-          	if ( pPinch )
-          	{
-          		pPinch->SetMoveType( MOVETYPE_NONE );
-          		pPinch->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          		pPinch->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
-          		pPinch->SetScale( 0.075f );
-          		m_hWarpPinchSprite = pPinch;
-          	}
-          }
-
-          void CWeaponAR2::StopWarpChargeEffect( void )
-          {
-          	EHANDLE *handles[] = {
-          		&m_hWarpChargeSprite,
-          		&m_hWarpPinchSprite,
-          		&m_hWarpBlackSprite,
-          		&m_hWarpBlackAuraSprite,
-          		&m_hWarpHaloSprite,
-          		&m_hWarpMidHaloSprite,
-          		&m_hWarpCoreSprite,
-          		&m_hWarpGuideBeam,
-          		&m_hWarpLight
-          	};
-          	for ( int i = 0; i < 9; i++ )
-          	{
-          		if ( handles[i]->Get() )
-          		{
-          			UTIL_Remove( handles[i]->Get() );
-          			*(handles[i]) = NULL;
-          		}
-          	}
-          }
-
-          void CWeaponAR2::UpdateWarpCannonEffects( void )
-          {
-          	CBasePlayer *pPlayer = ToBasePlayer( GetOwner() );
-          	if ( !pPlayer )
-          		return;
-
-          	Vector vecForward, vecRight, vecUp;
-          	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
-          	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
-
-          	if ( m_bShotDelayed && m_bWarpShotActive )
-          	{
-          		float flElapsed = gpGlobals->curtime - m_flWarpChargeStart;
-
-          		if ( gpGlobals->curtime >= m_flNextChargeShake )
-          		{
-          			m_flNextChargeShake = gpGlobals->curtime + 0.08f;
-          			float flIntensity = clamp( flElapsed / WARP_CHARGE_TIME, 0.1f, 1.0f ) * 0.35f;
-          			pPlayer->ViewPunch( QAngle(
-          				random->RandomFloat( -flIntensity, flIntensity ),
-          				random->RandomFloat( -flIntensity, flIntensity ),
-          				0.0f
-          			) );
-          		}
-
-          		if ( m_hWarpPinchSprite.Get() )
-          		{
-          			if ( flElapsed >= WARP_PINCH_END )
-          			{
-          				UTIL_Remove( m_hWarpPinchSprite.Get() );
-          				m_hWarpPinchSprite = NULL;
-          			}
-          			else
-          			{
-          				float flPinchFrac = clamp( flElapsed / WARP_PINCH_END, 0.0f, 1.0f );
-          				CSprite *pPinch = static_cast<CSprite*>( m_hWarpPinchSprite.Get() );
-          				pPinch->SetAbsOrigin( vecMuzzle + ( vecForward * 3.0f ) );
-          				pPinch->SetScale( 0.075f - flPinchFrac * 0.06f );
-          			}
-          		}
-
-          		if ( flElapsed >= WARP_DARK_START && flElapsed < WARP_DARK_END )
-          		{
-          			if ( !m_bWarpDarkStarted )
-          			{
-          				m_bWarpDarkStarted = true;
-
-          				CSprite *pBlackAura = CSprite::SpriteCreate( WARP_BLACK_AURA_MAT, vecMuzzle + ( vecForward * 2.0f ), false );
-          				if ( pBlackAura )
-          				{
-          					pBlackAura->SetMoveType( MOVETYPE_NONE );
-          					pBlackAura->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          					pBlackAura->SetTransparency( kRenderTransTexture, 4, 6, 16, 20, kRenderFxNone );
-          					pBlackAura->SetBrightness( 20 );
-          					pBlackAura->SetScale( 0.10f );
-          					m_hWarpBlackAuraSprite = pBlackAura;
-          				}
-
-          				CSprite *pBlack = CSprite::SpriteCreate( WARP_BLACK_MAT, vecMuzzle, false );
-          				if ( pBlack )
-          				{
-          					pBlack->SetMoveType( MOVETYPE_NONE );
-          					pBlack->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          					pBlack->SetTransparency( kRenderTransTexture, 4, 6, 18, 25, kRenderFxNone );
-          					pBlack->SetBrightness( 25 );
-          					pBlack->SetScale( 0.06f );
-          					m_hWarpBlackSprite = pBlack;
-          				}
-          			}
-
-          			float flCoreScale = 0.06f;
-          			float flAuraScale = 0.10f;
-          			int iCoreAlpha = 25;
-          			int iAuraAlpha = 20;
-
-          			if ( flElapsed <= WARP_DARK_PEAK )
-          			{
-          				float flDarkIn = clamp( (flElapsed - WARP_DARK_START) / (WARP_DARK_PEAK - WARP_DARK_START), 0.0f, 1.0f );
-          				flCoreScale = 0.06f + flDarkIn * 0.21f;
-          				flAuraScale = 0.10f + flDarkIn * 0.36f;
-          				iCoreAlpha = (int)( 25.0f + flDarkIn * 185.0f );
-          				iAuraAlpha = (int)( 20.0f + flDarkIn * 130.0f );
-          			}
-          			else
-          			{
-          				float flDarkExpand = clamp( (flElapsed - WARP_DARK_PEAK) / (WARP_DARK_END - WARP_DARK_PEAK), 0.0f, 1.0f );
-          				float flDarkFade = 1.0f - flDarkExpand;
-          				flCoreScale = 0.27f + flDarkExpand * 0.20f;
-          				flAuraScale = 0.46f + flDarkExpand * 0.38f;
-          				iCoreAlpha = clamp( (int)( 210.0f * flDarkFade ), 1, 210 );
-          				iAuraAlpha = clamp( (int)( 150.0f * flDarkFade ), 1, 150 );
-          			}
-
-          			if ( m_hWarpBlackAuraSprite.Get() )
-          			{
-          				CSprite *pBlackAura = static_cast<CSprite*>( m_hWarpBlackAuraSprite.Get() );
-          				pBlackAura->SetAbsOrigin( vecMuzzle + ( vecForward * 2.0f ) );
-          				pBlackAura->SetScale( flAuraScale );
-          				pBlackAura->SetTransparency( kRenderTransTexture, 4, 6, 16, iAuraAlpha, kRenderFxNone );
-          				pBlackAura->SetBrightness( iAuraAlpha );
-          			}
-          			if ( m_hWarpBlackSprite.Get() )
-          			{
-          				CSprite *pBlack = static_cast<CSprite*>( m_hWarpBlackSprite.Get() );
-          				pBlack->SetAbsOrigin( vecMuzzle );
-          				pBlack->SetScale( flCoreScale );
-          				pBlack->SetTransparency( kRenderTransTexture, 4, 6, 18, iCoreAlpha, kRenderFxNone );
-          				pBlack->SetBrightness( iCoreAlpha );
-          			}
-          		}
-          		else if ( flElapsed >= WARP_DARK_END )
-          		{
-          			if ( m_hWarpBlackSprite.Get() )     { UTIL_Remove( m_hWarpBlackSprite.Get() );     m_hWarpBlackSprite = NULL; }
-          			if ( m_hWarpBlackAuraSprite.Get() ) { UTIL_Remove( m_hWarpBlackAuraSprite.Get() ); m_hWarpBlackAuraSprite = NULL; }
-          		}
-
-          		if ( flElapsed >= WARP_BLUE_START )
-          		{
-          			if ( !m_bWarpBlueStarted )
-          			{
-          				m_bWarpBlueStarted = true;
-
-          				CSprite *pHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + ( vecForward * 2.5f ), false );
-          				if ( pHalo )
-          				{
-          					pHalo->SetMoveType( MOVETYPE_NONE );
-          					pHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          					pHalo->SetTransparency( kRenderTransAdd, 32, 62, 255, 110, kRenderFxNoDissipation );
-          					pHalo->SetBrightness( 110 );
-          					pHalo->SetScale( 0.85f );
-          					m_hWarpHaloSprite = pHalo;
-          				}
-
-          				CSprite *pMidHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + ( vecForward * 1.5f ), false );
-          				if ( pMidHalo )
-          				{
-          					pMidHalo->SetMoveType( MOVETYPE_NONE );
-          					pMidHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          					pMidHalo->SetTransparency( kRenderTransAdd, 75, 130, 255, 130, kRenderFxNoDissipation );
-          					pMidHalo->SetBrightness( 130 );
-          					pMidHalo->SetScale( 0.35f );
-          					m_hWarpMidHaloSprite = pMidHalo;
-          				}
-
-          				CBaseEntity *pLight = CreateEntityByName( "light_dynamic" );
-          				if ( pLight )
-          				{
-          					pLight->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
-          					pLight->KeyValue( "_light", "28 72 255 255" );
-          					pLight->KeyValue( "distance", "110" );
-          					pLight->KeyValue( "brightness", "1" );
-          					pLight->KeyValue( "style", "0" );
-          					DispatchSpawn( pLight );
-          					pLight->Activate();
-          					pLight->AcceptInput( "TurnOn", this, this, variant_t(), 0 );
-          					m_hWarpLight = pLight;
-          				}
-          			}
-
-          			float flBlueFrac = clamp( (flElapsed - WARP_BLUE_START) / (WARP_CHARGE_TIME - WARP_BLUE_START), 0.0f, 1.0f );
-          			int iBlueBright = (int)( 110.0f + clamp( flBlueFrac * 2.5f, 0.0f, 1.0f ) * 145.0f );
-          			if ( m_hWarpHaloSprite.Get() )
-          			{
-          				CSprite *pHalo = static_cast<CSprite*>( m_hWarpHaloSprite.Get() );
-          				pHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 2.5f ) );
-          				pHalo->SetScale( 0.85f + flBlueFrac * 1.90f );
-          				pHalo->SetBrightness( iBlueBright );
-          			}
-          			if ( m_hWarpMidHaloSprite.Get() )
-          			{
-          				CSprite *pMidHalo = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() );
-          				pMidHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 1.5f ) );
-          				pMidHalo->SetScale( 0.35f + flBlueFrac * 0.78f );
-          				pMidHalo->SetBrightness( iBlueBright );
-          			}
-          			if ( m_hWarpLight.Get() )
-          			{
-          				m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
-          			}
-          		}
-
-          		if ( flElapsed >= WARP_PHASE2_START )
-          		{
-          			float flPhase2Frac = clamp( (flElapsed - WARP_PHASE2_START) / (WARP_CHARGE_TIME - WARP_PHASE2_START), 0.0f, 1.0f );
-
-          			if ( !m_bWarpPhase2Started )
-          			{
-          				m_bWarpPhase2Started = true;
-
-          				CSprite *pFlare = CSprite::SpriteCreate( WARP_MUZZLE_MAT, vecMuzzle + ( vecForward * 1.0f ), false );
-          				if ( pFlare )
-          				{
-          					pFlare->SetMoveType( MOVETYPE_NONE );
-          					pFlare->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          					pFlare->SetTransparency( kRenderTransAdd, 100, 170, 255, 255, kRenderFxNoDissipation );
-          					pFlare->SetBrightness( 255 );
-          					pFlare->SetScale( 0.18f );
-          					m_hWarpChargeSprite = pFlare;
-          				}
-
-          				CSprite *pCore = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle, false );
-          				if ( pCore )
-          				{
-          					pCore->SetMoveType( MOVETYPE_NONE );
-          					pCore->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          					pCore->SetTransparency( kRenderTransAdd, 255, 255, 255, 255, kRenderFxNoDissipation );
-          					pCore->SetBrightness( 255 );
-          					pCore->SetScale( 0.18f );
-          					m_hWarpCoreSprite = pCore;
-          				}
-
-          				Vector vecSrc = pPlayer->Weapon_ShootPosition();
-          				Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
-          				trace_t tr;
-          				UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
-
-          				CBeam *pGuide = CBeam::BeamCreate( WARP_BEAM_CORE, 0.25f );
-          				if ( pGuide )
-          				{
-          					pGuide->PointsInit( vecMuzzle, tr.endpos );
-          					pGuide->SetColor( 135, 195, 255 );
-          					pGuide->SetBrightness( 165 );
-          					pGuide->SetNoise( 0.0f );
-          					pGuide->SetEndWidth( 0.30f );
-          					m_hWarpGuideBeam = pGuide;
-          				}
-          			}
-
-          			if ( m_hWarpChargeSprite.Get() )
-          			{
-          				CSprite *pFlare = static_cast<CSprite*>( m_hWarpChargeSprite.Get() );
-          				pFlare->SetAbsOrigin( vecMuzzle + ( vecForward * 1.0f ) );
-          				pFlare->SetScale( 0.18f + flPhase2Frac * 0.36f );
-          			}
-          			if ( m_hWarpCoreSprite.Get() )
-          			{
-          				CSprite *pCore = static_cast<CSprite*>( m_hWarpCoreSprite.Get() );
-          				pCore->SetAbsOrigin( vecMuzzle );
-          				pCore->SetScale( 0.18f + flPhase2Frac * 0.34f );
-          			}
-          			if ( m_hWarpGuideBeam.Get() )
-          			{
-          				Vector vecSrc = pPlayer->Weapon_ShootPosition();
-          				Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
-          				trace_t tr;
-          				UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
-
-          				CBeam *pGuide = static_cast<CBeam*>( m_hWarpGuideBeam.Get() );
-          				pGuide->SetStartPos( vecMuzzle );
-          				pGuide->SetEndPos( tr.endpos );
-          				pGuide->SetWidth( 0.25f + flPhase2Frac * 0.18f );
-          				pGuide->SetEndWidth( 0.30f + flPhase2Frac * 0.22f );
-          			}
-          		}
-          	}
-          	else if ( m_flWarpCooldownEnd > 0.0f )
-          	{
-          		float flTimeLeft = m_flWarpCooldownEnd - gpGlobals->curtime;
-          		float flRemain = flTimeLeft / WARP_COOLDOWN_TIME;
-          		if ( flRemain <= 0.0f )
-          		{
-          			m_flWarpCooldownEnd = 0.0f;
-          			StopWarpChargeEffect();
-          		}
-          		else
-          		{
-          			flRemain = clamp( flRemain, 0.0f, 1.0f );
-          			float flCurve = flRemain * ( 0.35f + 0.65f * flRemain );
-          			int iBright = (int)( 255.0f * flCurve );
-
-          			if ( m_hWarpHaloSprite.Get() )
-          			{
-          				CSprite *pHalo = static_cast<CSprite*>( m_hWarpHaloSprite.Get() );
-          				pHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 2.5f ) );
-          				pHalo->SetScale( 0.12f + flCurve * 2.55f );
-          				pHalo->SetBrightness( iBright );
-          			}
-          			if ( m_hWarpMidHaloSprite.Get() )
-          			{
-          				CSprite *pMidHalo = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() );
-          				pMidHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 1.5f ) );
-          				pMidHalo->SetScale( 0.06f + flCurve * 1.05f );
-          				pMidHalo->SetBrightness( iBright );
-          			}
-          			if ( m_hWarpChargeSprite.Get() )
-          			{
-          				CSprite *pFlare = static_cast<CSprite*>( m_hWarpChargeSprite.Get() );
-          				pFlare->SetAbsOrigin( vecMuzzle + ( vecForward * 1.0f ) );
-          				pFlare->SetScale( 0.04f + flCurve * 0.48f );
-          				pFlare->SetBrightness( iBright );
-          			}
-          			if ( m_hWarpCoreSprite.Get() )
-          			{
-          				CSprite *pCore = static_cast<CSprite*>( m_hWarpCoreSprite.Get() );
-          				pCore->SetAbsOrigin( vecMuzzle );
-          				pCore->SetScale( 0.04f + flCurve * 0.46f );
-          				pCore->SetBrightness( iBright );
-          			}
-          			if ( m_hWarpLight.Get() )
-          			{
-          				float flSinceFire = WARP_COOLDOWN_TIME - flTimeLeft;
-          				if ( flSinceFire >= WARP_LIGHT_FADE )
-          				{
-          					UTIL_Remove( m_hWarpLight.Get() );
-          					m_hWarpLight = NULL;
-          				}
-          				else
-          				{
-          					float flLightFrac = 1.0f - clamp( flSinceFire / WARP_LIGHT_FADE, 0.0f, 1.0f );
-          					m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
-          					variant_t vDist;
-          					vDist.SetFloat( 110.0f * flLightFrac );
-          					m_hWarpLight.Get()->AcceptInput( "distance", this, this, vDist, 0 );
-          				}
-          			}
-          		}
-          	}
-          }
-
-          bool CWeaponAR2::Holster( CBaseCombatWeapon *pSwitchingTo )
-          {
-          	if ( m_bShotDelayed )
-          	{
-          		m_bShotDelayed = false;
-          		if ( m_bWarpShotActive )
-          			StopSound( "npc/strider/charging.wav" );
-          	}
-          	m_bWarpShotActive = false;
-          	m_flWarpCooldownEnd = 0.0f;
-          	StopWarpChargeEffect();
-          	return BaseClass::Holster( pSwitchingTo );
-          }
-
-          void CWeaponAR2::DelayedAttack( void )
-          {
-          	m_bShotDelayed = false;
-
-          	CBasePlayer *pOwner = ToBasePlayer( GetOwner() );
-          	if ( !pOwner )
-          	{
-          		m_bWarpShotActive = false;
-          		StopWarpChargeEffect();
-          		return;
-          	}
-
-          	pOwner->RemoveAmmo( 1, m_iSecondaryAmmoType );
-
-          	if ( m_bWarpShotActive )
-          	{
-          		m_bWarpShotActive = false;
-          		FireWarpCannon( pOwner );
-          		return;
-          	}
-
-          	// Disparo padrao do orbe de energia da AR2
-          	WeaponSound( WPN_DOUBLE );
-          	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
-          	pOwner->SetAnimation( PLAYER_ATTACK1 );
-
-          	Vector vecSrc = pOwner->Weapon_ShootPosition();
-          	Vector vecAiming = pOwner->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
-          	Vector vecVelocity = vecAiming * 1000.0f;
-
-          	CreateCombineBall( vecSrc, vecVelocity, 10.0f, 150.0f, 4.0f, pOwner );
-
-          	pOwner->ViewPunch( QAngle( random->RandomFloat( -8.0f, -12.0f ), random->RandomFloat( 1.0f, 2.0f ), 0.0f ) );
-          	CSoundEnt::InsertSound( SOUND_COMBAT, GetAbsOrigin(), 600, 0.2f, GetOwner() );
-          	m_flNextSecondaryAttack = gpGlobals->curtime + 0.5f;
-          }
-
-          void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
-          {
-          	if ( m_hWarpBlackSprite.Get() )     { UTIL_Remove( m_hWarpBlackSprite.Get() );     m_hWarpBlackSprite = NULL; }
-          	if ( m_hWarpBlackAuraSprite.Get() ) { UTIL_Remove( m_hWarpBlackAuraSprite.Get() ); m_hWarpBlackAuraSprite = NULL; }
-          	if ( m_hWarpPinchSprite.Get() )     { UTIL_Remove( m_hWarpPinchSprite.Get() );     m_hWarpPinchSprite = NULL; }
-          	if ( m_hWarpGuideBeam.Get() )       { UTIL_Remove( m_hWarpGuideBeam.Get() );       m_hWarpGuideBeam = NULL; }
-
-          	m_flWarpCooldownEnd = gpGlobals->curtime + WARP_COOLDOWN_TIME;
-
-          	Vector vecSrc = pPlayer->Weapon_ShootPosition();
-          	Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
-          	Vector vecEnd = vecSrc + ( vecAiming * MAX_TRACE_LENGTH );
-
-          	trace_t tr;
-          	UTIL_TraceLine( vecSrc, vecEnd, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
-
-          	EmitSound( "npc/strider/fire.wav" );
-          	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
-          	pPlayer->SetAnimation( PLAYER_ATTACK1 );
-          	pPlayer->ViewPunch( QAngle( -9.5f, random->RandomFloat( -2.0f, 2.0f ), 0.0f ) );
-          	pPlayer->ApplyAbsVelocityImpulse( -vecAiming * 250.0f );
-
-          	color32 warpFlash = { 160, 200, 255, 35 };
-          	UTIL_ScreenFade( pPlayer, warpFlash, 0.16f, 0.0f, FFADE_IN );
-
-          	Vector vecMuzzlePos = GetWarpMuzzlePos( pPlayer );
-
-          	CBeam *pOuter = CBeam::BeamCreate( WARP_BEAM_OUTER, 5.5f );
-          	if ( pOuter )
-          	{
-          		pOuter->PointsInit( vecMuzzlePos, tr.endpos );
-          		pOuter->SetColor( 75, 155, 255 );
-          		pOuter->SetBrightness( 255 );
-          		pOuter->SetNoise( 0.8f );
-          		pOuter->SetEndWidth( 16.0f );
-          		pOuter->LiveForTime( 0.26f );
-          	}
-
-          	CBeam *pMid = CBeam::BeamCreate( WARP_BEAM_MID, 3.2f );
-          	if ( pMid )
-          	{
-          		pMid->PointsInit( vecMuzzlePos, tr.endpos );
-          		pMid->SetColor( 50, 130, 255 );
-          		pMid->SetBrightness( 255 );
-          		pMid->SetNoise( 1.2f );
-          		pMid->SetEndWidth( 9.5f );
-          		pMid->LiveForTime( 0.21f );
-          	}
-
-          	CBeam *pCore = CBeam::BeamCreate( WARP_BEAM_CORE, 1.6f );
-          	if ( pCore )
-          	{
-          		pCore->PointsInit( vecMuzzlePos, tr.endpos );
-          		pCore->SetColor( 255, 255, 255 );
-          		pCore->SetBrightness( 255 );
-          		pCore->SetNoise( 0.1f );
-          		pCore->SetEndWidth( 4.4f );
-          		pCore->LiveForTime( 0.16f );
-          	}
-
-          #if HAS_NATIVE_CONCUSSIVE_BLAST
-          	CreateConcussiveBlast( tr.endpos, tr.plane.normal, pPlayer, 1.0f );
-          #endif
-
-          	CBaseEntity *pPhysExp = CreateEntityByName( "env_physexplosion" );
-          	if ( pPhysExp )
-          	{
-          		pPhysExp->SetAbsOrigin( tr.endpos + tr.plane.normal * 8.0f );
-          		pPhysExp->KeyValue( "magnitude", "480" );
-          		pPhysExp->KeyValue( "radius", "350" );
-          		pPhysExp->KeyValue( "spawnflags", "1" );
-          		DispatchSpawn( pPhysExp );
-          		pPhysExp->Activate();
-          		pPhysExp->AcceptInput( "Explode", pPlayer, this, variant_t(), 0 );
-          		pPhysExp->SetThink( &CBaseEntity::SUB_Remove );
-          		pPhysExp->SetNextThink( gpGlobals->curtime + 0.5f );
-          	}
-
-          	UTIL_DecalTrace( &tr, "Scorch" );
-
-          	CEffectData data;
-          	data.m_vOrigin = tr.endpos;
-          	data.m_vNormal = tr.plane.normal;
-          	DispatchEffect( "cball_explode", data );
-          	DispatchEffect( "AR2Explosion", data );
-
-          	CSprite *pBulge = CSprite::SpriteCreate( WARP_BULGE_MAT, tr.endpos + tr.plane.normal * 14.0f, false );
-          	if ( pBulge )
-          	{
-          		pBulge->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
-          		pBulge->SetScale( 0.6f );
-          		pBulge->Expand( 18.0f, 800.0f );
-          	}
-
-          	CSprite *pImpactGlow = CSprite::SpriteCreate( WARP_GLOW_MAT, tr.endpos + tr.plane.normal * 10.0f, false );
-          	if ( pImpactGlow )
-          	{
-          		pImpactGlow->SetTransparency( kRenderTransAdd, 45, 115, 255, 255, kRenderFxNoDissipation );
-          		pImpactGlow->SetScale( 2.6f );
-          		pImpactGlow->Expand( 14.0f, 750.0f );
-          	}
-
-          	if ( tr.m_pEnt && tr.m_pEnt != pPlayer )
-          	{
-          		CTakeDamageInfo directDmg( this, pPlayer, 550.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
-          		CalculateExplosiveDamageForce( &directDmg, vecAiming, tr.endpos, 4.0f );
-          		tr.m_pEnt->TakeDamage( directDmg );
-          	}
-
-          	CTakeDamageInfo dmgInfo( this, pPlayer, 320.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
-          	CalculateExplosiveDamageForce( &dmgInfo, vecAiming, tr.endpos, 4.5f );
-          	RadiusDamage( dmgInfo, tr.endpos, 290.0f, CLASS_NONE, pPlayer );
-
-          	UTIL_ScreenShake( tr.endpos, 24.0f, 150.0f, 1.4f, 1300.0f, SHAKE_START );
-          }
-          """)
-
-          txt = txt.rstrip() + "\n\n" + warp_toggle_code + "\n"
-          with open(cpp_path, "w", encoding="utf-8") as f:
-              f.write(txt)
-          print("1/4 weapon_ar2 atualizado (Warp Cannon OFF/ON).")
-
-          # =====================================================================
-          # 2) INFINITE AMMO E INFINITE AMMO 2 (RESERVA) EM basecombatcharacter/weapon
-          # =====================================================================
-          bcc_path = "game/server/basecombatcharacter.cpp"
-          with open(bcc_path, "r", encoding="utf-8", errors="ignore") as f:
-              bcc_txt = f.read()
-
-          if "ConVar mod_infinite_ammo" not in bcc_txt:
-              ammo_cvars = textwrap.dedent(r"""
-              ConVar mod_infinite_ammo( "mod_infinite_ammo", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Municao infinita em todas as armas sem recarregar, incluindo ALT" );
-              ConVar mod_infinite_ammo2( "mod_infinite_ammo2", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Apenas municao reserva infinita (pente gasta e recarrega normalmente)" );
-              """)
-              if '#include "tier0/memdbgon.h"' in bcc_txt:
-                  bcc_txt = bcc_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + ammo_cvars, 1)
-              else:
-                  bcc_txt = ammo_cvars + bcc_txt
-
-          bcc_txt = re.sub(
-              r'(void\s+CBaseCombatCharacter::RemoveAmmo\s*\([^)]*\)\s*\{)',
-              r'\1\n\tif ( IsPlayer() && ( mod_infinite_ammo.GetBool() || mod_infinite_ammo2.GetBool() ) ) return;\n',
-              bcc_txt
-          )
-          with open(bcc_path, "w", encoding="utf-8") as f:
-              f.write(bcc_txt)
-
-          wep_h_path = "game/shared/basecombatweapon_shared.h"
-          with open(wep_h_path, "r", encoding="utf-8", errors="ignore") as f:
-              wep_h = f.read()
-
-          if "ModRefillInfiniteAmmo" not in wep_h:
-              wep_h = re.sub(
-                  r'(virtual\s+void\s+ItemPostFrame\s*\()',
-                  '#ifdef GAME_DLL\n\tvoid\t\t\tModRefillInfiniteAmmo( void );\n#endif\n\t\\1',
-                  wep_h,
-                  count=1
-              )
-              with open(wep_h_path, "w", encoding="utf-8") as f:
-                  f.write(wep_h)
-
-          wep_cpp_path = "game/shared/basecombatweapon_shared.cpp"
-          with open(wep_cpp_path, "r", encoding="utf-8", errors="ignore") as f:
-              wep_cpp = f.read()
-
-          if "CBaseCombatWeapon::ModRefillInfiniteAmmo" not in wep_cpp:
-              wep_cpp += textwrap.dedent(r"""
-
-              #ifdef GAME_DLL
-              extern ConVar mod_infinite_ammo;
-              extern ConVar mod_infinite_ammo2;
-              void CBaseCombatWeapon::ModRefillInfiniteAmmo( void )
-              {
-              	bool bFullInf = mod_infinite_ammo.GetBool();
-              	bool bReserveInf = mod_infinite_ammo2.GetBool();
-              	if ( !bFullInf && !bReserveInf )
-              		return;
-
-              	CBaseCombatCharacter *pModOwner = GetOwner();
-              	if ( !pModOwner || !pModOwner->IsPlayer() )
-              		return;
-
-              	if ( bFullInf )
-              	{
-              		if ( UsesClipsForAmmo1() && !FClassnameIs( this, "weapon_crossbow" ) )
-              		{
-              			int iMax1 = GetMaxClip1();
-              			if ( iMax1 > 0 && m_iClip1 < iMax1 )
-              				m_iClip1 = iMax1;
-              		}
-
-              		if ( UsesClipsForAmmo2() )
-              		{
-              			int iMax2 = GetMaxClip2();
-              			if ( iMax2 > 0 && m_iClip2 < iMax2 )
-              				m_iClip2 = iMax2;
-              		}
-              	}
-
-              	if ( m_iPrimaryAmmoType >= 0 )
-              	{
-              		int iMinPrimary = 1;
-              		if ( bReserveInf && !bFullInf && UsesClipsForAmmo1() && GetMaxClip1() > 0 )
-              		{
-              			iMinPrimary = GetMaxClip1();
-              		}
-              		int iCurPrimary = pModOwner->GetAmmoCount( m_iPrimaryAmmoType );
-              		if ( iCurPrimary < iMinPrimary )
-              		{
-              			pModOwner->GiveAmmo( iMinPrimary - iCurPrimary, m_iPrimaryAmmoType, true );
-              		}
-              	}
-
-              	if ( m_iSecondaryAmmoType >= 0 && pModOwner->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
-              	{
-              		pModOwner->GiveAmmo( 1, m_iSecondaryAmmoType, true );
-              	}
-              }
-              #endif
-              """)
-              with open(wep_cpp_path, "w", encoding="utf-8") as f:
-                  f.write(wep_cpp)
-          print("2/4 Infinite Ammo e Infinite Ammo 2 (reserva) aplicados.")
-
-          # =====================================================================
-          # 3) INFINITE ARMOR (OFF/ON) + REFILL DE MUNICAO EM player.cpp
-          # =====================================================================
-          pl_path = "game/server/player.cpp"
-          with open(pl_path, "r", encoding="utf-8", errors="ignore") as f:
-              pl_txt = f.read()
-
-          if "ConVar mod_infinite_armor" not in pl_txt:
-              pl_cvar = textwrap.dedent(r"""
-              ConVar mod_infinite_armor( "mod_infinite_armor", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Impede o Suit de diminuir ao tomar dano" );
-              extern ConVar mod_infinite_ammo;
-              extern ConVar mod_infinite_ammo2;
-              """)
-              if '#include "tier0/memdbgon.h"' in pl_txt:
-                  pl_txt = pl_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + pl_cvar, 1)
-              else:
-                  pl_txt = pl_cvar + pl_txt
-
-          if "CModInfiniteArmorGuard" not in pl_txt:
-              guard_def = textwrap.dedent(r"""
-              struct CModInfiniteArmorGuard
-              {
-              	CBasePlayer *m_pPlayer;
-              	int m_iSavedArmor;
-              	CModInfiniteArmorGuard( CBasePlayer *p ) : m_pPlayer( p ), m_iSavedArmor( p ? p->ArmorValue() : 0 ) {}
-              	~CModInfiniteArmorGuard()
-              	{
-              		if ( m_pPlayer && mod_infinite_armor.GetBool() && m_pPlayer->ArmorValue() < m_iSavedArmor )
-              		{
-              			m_pPlayer->SetArmorValue( m_iSavedArmor );
-              		}
-              	}
-              };
-              """)
-              pl_txt = re.sub(
-                  r'(int\s+CBasePlayer::OnTakeDamage\s*\([^)]*\)\s*\{)',
-                  guard_def + r'\1\n\tCModInfiniteArmorGuard _modArmorGuard( this );\n',
-                  pl_txt,
-                  count=1
-              )
-
-          if "mod_infinite_armor.GetBool() ) return;" not in pl_txt:
-              pl_txt = re.sub(
-                  r'(void\s+CBasePlayer::IncrementArmorValue\s*\(\s*int\s+(\w+)[^)]*\)\s*\{)',
-                  r'\1\n\tif ( \2 < 0 && mod_infinite_armor.GetBool() ) return;\n',
-                  pl_txt,
-                  count=1
-              )
-
-          if "ModRefillInfiniteAmmo();" not in pl_txt:
-              pl_txt = re.sub(
-                  r'(void\s+CBasePlayer::PostThink\s*\([^)]*\)\s*\{)',
-                  r'\1\n\tif ( mod_infinite_ammo.GetBool() || mod_infinite_ammo2.GetBool() )\n\t{\n\t\tCBaseCombatWeapon *pModWep = GetActiveWeapon();\n\t\tif ( pModWep ) pModWep->ModRefillInfiniteAmmo();\n\t}\n',
-                  pl_txt,
-                  count=1
-              )
-
-          with open(pl_path, "w", encoding="utf-8") as f:
-              f.write(pl_txt)
-          print("3/4 Infinite Armor aplicado em player.cpp.")
-
-          # =====================================================================
-          # 4) BOTAO NOVO NA TELA + MOD MENU VGUI2 EM clientmode_hlnormal.cpp
-          # =====================================================================
+          # Detectar uma textura valida ja usada pelos botoes touch do motor
           touch_tex = "vgui/touch/menu"
           for tf in glob.glob("**/touch.cpp", recursive=True):
               with open(tf, "r", encoding="utf-8", errors="ignore") as f:
@@ -1062,6 +103,8 @@ jobs:
 
           cm_includes = [
               '#include "ienginevgui.h"',
+              '#include "filesystem.h"',
+              '#include "utlbuffer.h"',
               '#include <vgui/ISurface.h>',
               '#include <vgui/IScheme.h>',
               '#include <vgui/IVGui.h>',
@@ -1082,7 +125,7 @@ jobs:
           if "class CModMenuFrame" not in cm_txt:
               mod_menu_code = textwrap.dedent(r"""
               // =========================================================================
-              // MOD MENU VGUI2 + BOTAO TOUCH NA TELA
+              // MOD MENU VGUI2 + BOTAO TOUCH UNICO (SEM DUPLICACAO)
               // =========================================================================
               class CModToggleButton : public vgui::Button
               {
@@ -1330,13 +373,78 @@ jobs:
 
               static CModMenuFrame *g_pModMenuFrame = NULL;
               static bool g_bModTouchButtonAdded = false;
+              static ConVar mod_menu_btn_fixed( "mod_menu_btn_fixed", "0", FCVAR_ARCHIVE, "Evita duplicar o botao do Mod Menu ao reiniciar" );
+
+              static bool ModButtonExistsInTouchCfg( void )
+              {
+              	if ( !filesystem )
+              		return false;
+
+              	const char *szCfg = "touch.cfg";
+              	ConVar *pCfgVar = cvar ? cvar->FindVar( "touch_config_file" ) : NULL;
+              	if ( pCfgVar && pCfgVar->GetString() && pCfgVar->GetString()[0] )
+              		szCfg = pCfgVar->GetString();
+
+              	char szPath[256];
+              	if ( Q_stristr( szCfg, "cfg/" ) == szCfg || Q_stristr( szCfg, "cfg\\" ) == szCfg )
+              		Q_strncpy( szPath, szCfg, sizeof( szPath ) );
+              	else
+              		Q_snprintf( szPath, sizeof( szPath ), "cfg/%s", szCfg );
+
+              	CUtlBuffer buf( 0, 0, CUtlBuffer::TEXT_BUFFER );
+              	if ( !filesystem->ReadFile( szPath, NULL, buf ) )
+              	{
+              		if ( !filesystem->ReadFile( szCfg, NULL, buf ) )
+              			return false;
+              	}
+
+              	if ( buf.TellPut() <= 0 )
+              		return false;
+
+              	buf.PutChar( '\0' );
+              	const char *pText = (const char *)buf.Base();
+              	return ( pText && Q_stristr( pText, "mod_menu" ) != NULL );
+              }
+
+              static void SaveModButtonConfig( void )
+              {
+              	if ( cvar && cvar->FindCommand( "touch_writeconfig" ) )
+              		engine->ClientCmd_Unrestricted( "touch_writeconfig\n" );
+              	engine->ClientCmd_Unrestricted( "host_writeconfig\n" );
+              }
+
+              static void ResetAndCreateSingleModButton( void )
+              {
+              	for ( int i = 0; i < 16; i++ )
+              		engine->ClientCmd_Unrestricted( "touch_removebutton mod_menu\n" );
+
+              	engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__MOD_TOUCH_TEX__\" \"mod_menu\" 0.57 0.015 0.64 0.135 0 195 255 230\n" );
+              	mod_menu_btn_fixed.SetValue( 1 );
+              	SaveModButtonConfig();
+              }
 
               static void EnsureModTouchButton( void )
               {
               	if ( g_bModTouchButtonAdded )
               		return;
               	g_bModTouchButtonAdded = true;
-              	engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__MOD_TOUCH_TEX__\" \"mod_menu\" 0.465 0.015 0.535 0.135 0 195 255 230\n" );
+
+              	if ( !mod_menu_btn_fixed.GetBool() )
+              	{
+              		ResetAndCreateSingleModButton();
+              		return;
+              	}
+
+              	if ( !ModButtonExistsInTouchCfg() )
+              	{
+              		engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__MOD_TOUCH_TEX__\" \"mod_menu\" 0.57 0.015 0.64 0.135 0 195 255 230\n" );
+              		SaveModButtonConfig();
+              	}
+              }
+
+              CON_COMMAND( mod_menu_resetbtn, "Remove copias duplicadas e recria um unico botao do Mod Menu" )
+              {
+              	ResetAndCreateSingleModButton();
               }
 
               CON_COMMAND( mod_menu, "Abre ou fecha o menu de mods" )
@@ -1375,10 +483,10 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + mod_menu_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("4/4 Mod Menu + Infinite Ammo 2 aplicados em clientmode_hlnormal.cpp.")
+          print("Botao unico (sem duplicacao) aplicado em clientmode_hlnormal.cpp.")
           PYEOF
 
-      - name: Compilar libserver.so e libclient.so
+      - name: Compilar apenas libclient.so (rapido)
         run: |
           export ANDROID_NDK_HOME="$HOME/android-ndk-r19c"
           export ANDROID_NDK="$HOME/android-ndk-r19c"
@@ -1387,24 +495,24 @@ jobs:
 
           CLIENT_TARGET=$(python3 ./waf list 2>/dev/null | tr -d "' " | grep -E '(^|/)client(_hl2)?$' | head -n 1 || true)
           [ -z "$CLIENT_TARGET" ] && CLIENT_TARGET="client"
-          echo "Compilando alvos: server,$CLIENT_TARGET"
+          echo "Compilando alvo: $CLIENT_TARGET"
 
-          python3 ./waf build -j$(nproc) --targets="server,$CLIENT_TARGET"
+          python3 ./waf build -j$(nproc) --targets="$CLIENT_TARGET"
 
           mkdir -p out_libs
-          find build -type f \( -name "libserver.so" -o -name "libclient.so" \) -exec cp -f {} out_libs/ \;
+          find build -type f -name "libclient.so" -exec cp -f {} out_libs/ \;
 
           if [ "${{ inputs.arch }}" = "aarch64" ]; then
             STRIP_BIN="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/aarch64-linux-android/bin/strip"
           else
             STRIP_BIN="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/arm-linux-androideabi/bin/strip"
           fi
-          "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
+          "$STRIP_BIN" --strip-unneeded out_libs/libclient.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Mod Menu V2)
+      - name: Salvar libclient.so corrigido
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-mod-menu-v2-${{ inputs.arch }}
+          name: hl2-mod-menu-fixbtn-${{ inputs.arch }}
           if-no-files-found: error
-          path: out_libs/*.so
+          path: out_libs/libclient.so
