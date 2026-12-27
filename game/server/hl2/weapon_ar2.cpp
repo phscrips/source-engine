@@ -202,63 +202,69 @@ void CWeaponAR2::DoImpactEffect( trace_t &tr, int nDamageType )
 void CWeaponAR2::DelayedAttack( void )
 {
 	m_bShotDelayed = false;
-	
+	StopWarpChargeEffect();
+
 	CBasePlayer *pOwner = ToBasePlayer( GetOwner() );
-	
-	if ( pOwner == NULL )
+	if ( !pOwner )
 		return;
 
-	// Deplete the clip completely
-	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
-	m_flNextSecondaryAttack = pOwner->m_flNextAttack = gpGlobals->curtime + SequenceDuration();
-
-	// Register a muzzleflash for the AI
-	pOwner->DoMuzzleFlash();
-	pOwner->SetMuzzleFlashTime( gpGlobals->curtime + 0.5 );
-	
-	WeaponSound( WPN_DOUBLE );
-
-	pOwner->RumbleEffect(RUMBLE_SHOTGUN_DOUBLE, 0, RUMBLE_FLAG_RESTART );
-
-	// Fire the bullets
-	Vector vecSrc	 = pOwner->Weapon_ShootPosition( );
-	Vector vecAiming = pOwner->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
-	Vector impactPoint = vecSrc + ( vecAiming * MAX_TRACE_LENGTH );
-
-	// Fire the bullets
-	Vector vecVelocity = vecAiming * 1000.0f;
-
-	// Fire the combine ball
-	CreateCombineBall(	vecSrc, 
-						vecVelocity, 
-						sk_weapon_ar2_alt_fire_radius.GetFloat(), 
-						sk_weapon_ar2_alt_fire_mass.GetFloat(),
-						sk_weapon_ar2_alt_fire_duration.GetFloat(),
-						pOwner );
-
-	// View effects
-	color32 white = {255, 255, 255, 64};
-	UTIL_ScreenFade( pOwner, white, 0.1, 0, FFADE_IN  );
-	
-	//Disorient the player
-	QAngle angles = pOwner->GetLocalAngles();
-
-	angles.x += random->RandomInt( -4, 4 );
-	angles.y += random->RandomInt( -4, 4 );
-	angles.z = 0;
-
-	pOwner->SnapEyeAngles( angles );
-	
-	pOwner->ViewPunch( QAngle( random->RandomInt( -8, -12 ), random->RandomInt( 1, 2 ), 0 ) );
-
-	// Decrease ammo
 	pOwner->RemoveAmmo( 1, m_iSecondaryAmmoType );
+	FireWarpCannon( pOwner );
+}
 
-	// Can shoot again immediately
-	m_flNextPrimaryAttack = gpGlobals->curtime + 0.5f;
+void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
+{
+	Vector vecSrc = pPlayer->Weapon_ShootPosition();
+	Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
+	Vector vecEnd = vecSrc + ( vecAiming * MAX_TRACE_LENGTH );
 
-	// Can blow up after a short delay (so have time to release mouse button)
-	m_flNextSecondaryAttack = gpGlobals->curtime + 1.0f;
+	trace_t tr;
+	UTIL_TraceLine( vecSrc, vecEnd, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
+
+	EmitSound( "npc/strider/fire.wav" );
+	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
+	pPlayer->SetAnimation( PLAYER_ATTACK1 );
+	pPlayer->ViewPunch( QAngle( -9.0f, random->RandomFloat( -2.5f, 2.5f ), 0.0f ) );
+
+	// Empurrão físico para trás ao disparar
+	pPlayer->ApplyAbsVelocityImpulse( -vecAiming * 220.0f );
+
+	Vector vecForward, vecRight, vecUp;
+	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
+	Vector vecMuzzlePos = vecSrc + ( vecForward * 24.0f ) + ( vecRight * 7.0f ) - ( vecUp * 6.0f );
+
+	// Feixe principal do Warp Cannon
+	CBeam *pBeam = CBeam::BeamCreate( WARP_BEAM_MATERIAL, 18.0f );
+	if ( pBeam )
+	{
+		pBeam->PointsInit( vecMuzzlePos, tr.endpos );
+		pBeam->SetColor( 160, 220, 255 );
+		pBeam->SetBrightness( 255 );
+		pBeam->SetNoise( 2.4f );
+		pBeam->SetEndWidth( 34.0f );
+		pBeam->LiveForTime( 0.45f );
+	}
+
+	// Núcleo branco brilhante
+	CBeam *pCore = CBeam::BeamCreate( WARP_MUZZLE_MAT, 6.0f );
+	if ( pCore )
+	{
+		pCore->PointsInit( vecMuzzlePos, tr.endpos );
+		pCore->SetColor( 255, 255, 255 );
+		pCore->SetBrightness( 255 );
+		pCore->SetNoise( 0.5f );
+		pCore->LiveForTime( 0.25f );
+	}
+
+	// Onda de distorção concussiva oficial do Strider
+	CreateConcussiveBlast( tr.endpos, tr.plane.normal, pPlayer, 1.0f );
+
+	// Dano massivo em área com desintegração
+	CTakeDamageInfo dmgInfo( this, pPlayer, 250.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
+	CalculateExplosiveDamageForce( &dmgInfo, vecAiming, tr.endpos, 2.5f );
+	RadiusDamage( dmgInfo, tr.endpos, 260.0f, CLASS_NONE, NULL );
+
+	UTIL_ScreenShake( tr.endpos, 20.0f, 150.0f, 1.2f, 1000.0f, SHAKE_START );
 }
 
 //-----------------------------------------------------------------------------
@@ -269,29 +275,84 @@ void CWeaponAR2::SecondaryAttack( void )
 	if ( m_bShotDelayed )
 		return;
 
-	// Cannot fire underwater
-	if ( GetOwner() && GetOwner()->GetWaterLevel() == 3 )
+	CBasePlayer *pPlayer = ToBasePlayer( GetOwner() );
+	if ( !pPlayer )
+		return;
+
+	if ( pPlayer->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
 	{
-		SendWeaponAnim( ACT_VM_DRYFIRE );
-		BaseClass::WeaponSound( EMPTY );
+		WeaponSound( EMPTY );
 		m_flNextSecondaryAttack = gpGlobals->curtime + 0.5f;
 		return;
 	}
 
+	// Carregamento estilo Strider (1.25 segundo)
 	m_bShotDelayed = true;
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flDelayedFire = gpGlobals->curtime + 0.5f;
-
-	CBasePlayer *pPlayer = ToBasePlayer( GetOwner() );
-	if( pPlayer )
-	{
-		pPlayer->RumbleEffect(RUMBLE_AR2_ALT_FIRE, 0, RUMBLE_FLAG_RESTART );
-	}
+	m_flWarpChargeStart = gpGlobals->curtime;
+	m_flDelayedFire = gpGlobals->curtime + WARP_CHARGE_TIME;
+	m_flNextPrimaryAttack = m_flDelayedFire + 0.6f;
+	m_flNextSecondaryAttack = m_flDelayedFire + 1.2f;
 
 	SendWeaponAnim( ACT_VM_FIDGET );
-	WeaponSound( SPECIAL1 );
+	EmitSound( "npc/strider/charging.wav" );
 
-	m_iSecondaryAttacks++;
-	gamestats->Event_WeaponFired( pPlayer, false, GetClassname() );
+	StartWarpChargeEffect( pPlayer );
+}
+
+void CWeaponAR2::StartWarpChargeEffect( CBasePlayer *pPlayer )
+{
+	StopWarpChargeEffect();
+
+	CBaseViewModel *pVM = pPlayer->GetViewModel();
+	if ( !pVM )
+		return;
+
+	int iAttachment = pVM->LookupAttachment( "muzzle" );
+
+	CSprite *pMuzzle = CSprite::SpriteCreate( WARP_MUZZLE_MAT, GetAbsOrigin(), false );
+	if ( pMuzzle )
+	{
+		pMuzzle->SetTransparency( kRenderTransAdd, 255, 255, 255, 255, kRenderFxNoDissipation );
+		pMuzzle->SetAttachment( pVM, iAttachment );
+		pMuzzle->SetScale( 0.05f );
+		pMuzzle->SetScale( 0.45f, WARP_CHARGE_TIME );
+		m_hWarpChargeSprite = pMuzzle;
+	}
+
+	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, GetAbsOrigin(), false );
+	if ( pPinch )
+	{
+		pPinch->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
+		pPinch->SetAttachment( pVM, iAttachment );
+		pPinch->SetScale( 0.9f );
+		pPinch->SetScale( 0.08f, WARP_CHARGE_TIME );
+		m_hWarpPinchSprite = pPinch;
+	}
+}
+
+void CWeaponAR2::StopWarpChargeEffect( void )
+{
+	if ( m_hWarpChargeSprite.Get() )
+	{
+		UTIL_Remove( m_hWarpChargeSprite.Get() );
+		m_hWarpChargeSprite = NULL;
+	}
+	if ( m_hWarpPinchSprite.Get() )
+	{
+		UTIL_Remove( m_hWarpPinchSprite.Get() );
+		m_hWarpPinchSprite = NULL;
+	}
+}
+
+bool CWeaponAR2::Holster( CBaseCombatWeapon *pSwitchingTo )
+{
+	if ( m_bShotDelayed )
+	{
+		m_bShotDelayed = false;
+		StopSound( "npc/strider/charging.wav" );
+		StopWarpChargeEffect();
+	}
+	return BaseClass::Holster( pSwitchingTo );
 }
 
 //-----------------------------------------------------------------------------
