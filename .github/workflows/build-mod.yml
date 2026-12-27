@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Warp/Armor/Ammo
+      - name: Configurar NDK r19c e aplicar Mod Menu + Warp/Armor/Ammo/Ammo2
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -875,22 +875,25 @@ jobs:
           print("1/4 weapon_ar2 atualizado (Warp Cannon OFF/ON).")
 
           # =====================================================================
-          # 2) INFINITE AMMO (OFF/ON) EM basecombatcharacter.cpp E basecombatweapon_shared
+          # 2) INFINITE AMMO E INFINITE AMMO 2 (RESERVA) EM basecombatcharacter/weapon
           # =====================================================================
           bcc_path = "game/server/basecombatcharacter.cpp"
           with open(bcc_path, "r", encoding="utf-8", errors="ignore") as f:
               bcc_txt = f.read()
 
           if "ConVar mod_infinite_ammo" not in bcc_txt:
-              ammo_cvar = '\nConVar mod_infinite_ammo( "mod_infinite_ammo", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Municao infinita em todas as armas, incluindo ALT" );\n'
+              ammo_cvars = textwrap.dedent(r"""
+              ConVar mod_infinite_ammo( "mod_infinite_ammo", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Municao infinita em todas as armas sem recarregar, incluindo ALT" );
+              ConVar mod_infinite_ammo2( "mod_infinite_ammo2", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Apenas municao reserva infinita (pente gasta e recarrega normalmente)" );
+              """)
               if '#include "tier0/memdbgon.h"' in bcc_txt:
-                  bcc_txt = bcc_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"' + ammo_cvar, 1)
+                  bcc_txt = bcc_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + ammo_cvars, 1)
               else:
-                  bcc_txt = ammo_cvar + bcc_txt
+                  bcc_txt = ammo_cvars + bcc_txt
 
           bcc_txt = re.sub(
               r'(void\s+CBaseCombatCharacter::RemoveAmmo\s*\([^)]*\)\s*\{)',
-              r'\1\n\tif ( IsPlayer() && mod_infinite_ammo.GetBool() ) return;\n',
+              r'\1\n\tif ( IsPlayer() && ( mod_infinite_ammo.GetBool() || mod_infinite_ammo2.GetBool() ) ) return;\n',
               bcc_txt
           )
           with open(bcc_path, "w", encoding="utf-8") as f:
@@ -919,32 +922,47 @@ jobs:
 
               #ifdef GAME_DLL
               extern ConVar mod_infinite_ammo;
+              extern ConVar mod_infinite_ammo2;
               void CBaseCombatWeapon::ModRefillInfiniteAmmo( void )
               {
-              	if ( !mod_infinite_ammo.GetBool() )
+              	bool bFullInf = mod_infinite_ammo.GetBool();
+              	bool bReserveInf = mod_infinite_ammo2.GetBool();
+              	if ( !bFullInf && !bReserveInf )
               		return;
 
               	CBaseCombatCharacter *pModOwner = GetOwner();
               	if ( !pModOwner || !pModOwner->IsPlayer() )
               		return;
 
-              	if ( UsesClipsForAmmo1() && !FClassnameIs( this, "weapon_crossbow" ) )
+              	if ( bFullInf )
               	{
-              		int iMax1 = GetMaxClip1();
-              		if ( iMax1 > 0 && m_iClip1 < iMax1 )
-              			m_iClip1 = iMax1;
+              		if ( UsesClipsForAmmo1() && !FClassnameIs( this, "weapon_crossbow" ) )
+              		{
+              			int iMax1 = GetMaxClip1();
+              			if ( iMax1 > 0 && m_iClip1 < iMax1 )
+              				m_iClip1 = iMax1;
+              		}
+
+              		if ( UsesClipsForAmmo2() )
+              		{
+              			int iMax2 = GetMaxClip2();
+              			if ( iMax2 > 0 && m_iClip2 < iMax2 )
+              				m_iClip2 = iMax2;
+              		}
               	}
 
-              	if ( UsesClipsForAmmo2() )
+              	if ( m_iPrimaryAmmoType >= 0 )
               	{
-              		int iMax2 = GetMaxClip2();
-              		if ( iMax2 > 0 && m_iClip2 < iMax2 )
-              			m_iClip2 = iMax2;
-              	}
-
-              	if ( m_iPrimaryAmmoType >= 0 && pModOwner->GetAmmoCount( m_iPrimaryAmmoType ) <= 0 )
-              	{
-              		pModOwner->GiveAmmo( 1, m_iPrimaryAmmoType, true );
+              		int iMinPrimary = 1;
+              		if ( bReserveInf && !bFullInf && UsesClipsForAmmo1() && GetMaxClip1() > 0 )
+              		{
+              			iMinPrimary = GetMaxClip1();
+              		}
+              		int iCurPrimary = pModOwner->GetAmmoCount( m_iPrimaryAmmoType );
+              		if ( iCurPrimary < iMinPrimary )
+              		{
+              			pModOwner->GiveAmmo( iMinPrimary - iCurPrimary, m_iPrimaryAmmoType, true );
+              		}
               	}
 
               	if ( m_iSecondaryAmmoType >= 0 && pModOwner->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
@@ -956,7 +974,7 @@ jobs:
               """)
               with open(wep_cpp_path, "w", encoding="utf-8") as f:
                   f.write(wep_cpp)
-          print("2/4 Infinite Ammo aplicado (pentes, reserva e ALT).")
+          print("2/4 Infinite Ammo e Infinite Ammo 2 (reserva) aplicados.")
 
           # =====================================================================
           # 3) INFINITE ARMOR (OFF/ON) + REFILL DE MUNICAO EM player.cpp
@@ -969,6 +987,7 @@ jobs:
               pl_cvar = textwrap.dedent(r"""
               ConVar mod_infinite_armor( "mod_infinite_armor", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Impede o Suit de diminuir ao tomar dano" );
               extern ConVar mod_infinite_ammo;
+              extern ConVar mod_infinite_ammo2;
               """)
               if '#include "tier0/memdbgon.h"' in pl_txt:
                   pl_txt = pl_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + pl_cvar, 1)
@@ -1009,7 +1028,7 @@ jobs:
           if "ModRefillInfiniteAmmo();" not in pl_txt:
               pl_txt = re.sub(
                   r'(void\s+CBasePlayer::PostThink\s*\([^)]*\)\s*\{)',
-                  r'\1\n\tif ( mod_infinite_ammo.GetBool() )\n\t{\n\t\tCBaseCombatWeapon *pModWep = GetActiveWeapon();\n\t\tif ( pModWep ) pModWep->ModRefillInfiniteAmmo();\n\t}\n',
+                  r'\1\n\tif ( mod_infinite_ammo.GetBool() || mod_infinite_ammo2.GetBool() )\n\t{\n\t\tCBaseCombatWeapon *pModWep = GetActiveWeapon();\n\t\tif ( pModWep ) pModWep->ModRefillInfiniteAmmo();\n\t}\n',
                   pl_txt,
                   count=1
               )
@@ -1021,7 +1040,6 @@ jobs:
           # =====================================================================
           # 4) BOTAO NOVO NA TELA + MOD MENU VGUI2 EM clientmode_hlnormal.cpp
           # =====================================================================
-          # Detectar uma textura valida ja usada pelos botoes touch do motor
           touch_tex = "vgui/touch/menu"
           for tf in glob.glob("**/touch.cpp", recursive=True):
               with open(tf, "r", encoding="utf-8", errors="ignore") as f:
@@ -1133,6 +1151,7 @@ jobs:
               	CModToggleButton *m_pBtnWarp;
               	CModToggleButton *m_pBtnArmor;
               	CModToggleButton *m_pBtnAmmo;
+              	CModToggleButton *m_pBtnAmmo2;
               	CModToggleButton *m_pBtnClose;
               	vgui::HFont m_hBtnFont;
 
@@ -1152,10 +1171,11 @@ jobs:
               		SetProportional( false );
               		SetScheme( "ClientScheme" );
 
-              		m_pBtnWarp  = new CModToggleButton( this, "BtnWarp",  "Warp Cannon: OFF",    this, "toggle_warp",  Color( 22, 105, 215, 242 ) );
-              		m_pBtnArmor = new CModToggleButton( this, "BtnArmor", "Infinite Armor: OFF", this, "toggle_armor", Color( 28, 138, 72, 242 ) );
-              		m_pBtnAmmo  = new CModToggleButton( this, "BtnAmmo",  "Infinite Ammo: OFF",  this, "toggle_ammo",  Color( 185, 118, 22, 242 ) );
-              		m_pBtnClose = new CModToggleButton( this, "BtnClose", "FECHAR",              this, "close_mod",    Color( 85, 30, 30, 235 ), true );
+              		m_pBtnWarp  = new CModToggleButton( this, "BtnWarp",  "Warp Cannon: OFF",     this, "toggle_warp",  Color( 22, 105, 215, 242 ) );
+              		m_pBtnArmor = new CModToggleButton( this, "BtnArmor", "Infinite Armor: OFF",  this, "toggle_armor", Color( 28, 138, 72, 242 ) );
+              		m_pBtnAmmo  = new CModToggleButton( this, "BtnAmmo",  "Infinite Ammo: OFF",   this, "toggle_ammo",  Color( 185, 118, 22, 242 ) );
+              		m_pBtnAmmo2 = new CModToggleButton( this, "BtnAmmo2", "Infinite Ammo 2: OFF", this, "toggle_ammo2", Color( 135, 72, 205, 242 ) );
+              		m_pBtnClose = new CModToggleButton( this, "BtnClose", "FECHAR",               this, "close_mod",    Color( 85, 30, 30, 235 ), true );
 
               		SetVisible( false );
               		SetMouseInputEnabled( false );
@@ -1177,6 +1197,7 @@ jobs:
               			m_pBtnWarp->SetFont( m_hBtnFont );
               			m_pBtnArmor->SetFont( m_hBtnFont );
               			m_pBtnAmmo->SetFont( m_hBtnFont );
+              			m_pBtnAmmo2->SetFont( m_hBtnFont );
               			m_pBtnClose->SetFont( m_hBtnFont );
               		}
               	}
@@ -1219,14 +1240,17 @@ jobs:
               		bool bWarp  = GetCvarBool( "mod_warp_cannon" );
               		bool bArmor = GetCvarBool( "mod_infinite_armor" );
               		bool bAmmo  = GetCvarBool( "mod_infinite_ammo" );
+              		bool bAmmo2 = GetCvarBool( "mod_infinite_ammo2" );
 
               		m_pBtnWarp->m_bActive  = bWarp;
               		m_pBtnArmor->m_bActive = bArmor;
               		m_pBtnAmmo->m_bActive  = bAmmo;
+              		m_pBtnAmmo2->m_bActive = bAmmo2;
 
-              		m_pBtnWarp->SetText(  bWarp  ? "Warp Cannon: ON"    : "Warp Cannon: OFF" );
-              		m_pBtnArmor->SetText( bArmor ? "Infinite Armor: ON" : "Infinite Armor: OFF" );
-              		m_pBtnAmmo->SetText(  bAmmo  ? "Infinite Ammo: ON"  : "Infinite Ammo: OFF" );
+              		m_pBtnWarp->SetText(  bWarp  ? "Warp Cannon: ON"     : "Warp Cannon: OFF" );
+              		m_pBtnArmor->SetText( bArmor ? "Infinite Armor: ON"  : "Infinite Armor: OFF" );
+              		m_pBtnAmmo->SetText(  bAmmo  ? "Infinite Ammo: ON"   : "Infinite Ammo: OFF" );
+              		m_pBtnAmmo2->SetText( bAmmo2 ? "Infinite Ammo 2: ON" : "Infinite Ammo 2: OFF" );
               	}
 
               	void UpdateLayout( void )
@@ -1234,20 +1258,21 @@ jobs:
               		int sw, sh;
               		vgui::surface()->GetScreenSize( sw, sh );
 
-              		int fw = clamp( (int)( sh * 0.78f ), 320, sw - 40 );
-              		int fh = clamp( (int)( sh * 0.78f ), 270, sh - 30 );
+              		int fw = clamp( (int)( sh * 0.80f ), 320, sw - 40 );
+              		int fh = clamp( (int)( sh * 0.84f ), 300, sh - 24 );
               		SetBounds( ( sw - fw ) / 2, ( sh - fh ) / 2, fw, fh );
 
               		int padX = clamp( fw / 14, 14, 36 );
-              		int topY = clamp( fh / 7, 36, 62 );
-              		int gapY = clamp( fh / 28, 8, 18 );
+              		int topY = clamp( fh / 8, 34, 56 );
+              		int gapY = clamp( fh / 34, 6, 14 );
               		int btnW = fw - ( padX * 2 );
-              		int btnH = ( fh - topY - ( gapY * 5 ) ) / 4;
+              		int btnH = ( fh - topY - ( gapY * 6 ) ) / 5;
 
               		m_pBtnWarp->SetBounds(  padX, topY + ( btnH + gapY ) * 0, btnW, btnH );
               		m_pBtnArmor->SetBounds( padX, topY + ( btnH + gapY ) * 1, btnW, btnH );
               		m_pBtnAmmo->SetBounds(  padX, topY + ( btnH + gapY ) * 2, btnW, btnH );
-              		m_pBtnClose->SetBounds( padX, topY + ( btnH + gapY ) * 3, btnW, btnH );
+              		m_pBtnAmmo2->SetBounds( padX, topY + ( btnH + gapY ) * 3, btnW, btnH );
+              		m_pBtnClose->SetBounds( padX, topY + ( btnH + gapY ) * 4, btnW, btnH );
               	}
 
               	void OpenMenu( void )
@@ -1287,6 +1312,11 @@ jobs:
               		if ( !Q_stricmp( command, "toggle_ammo" ) )
               		{
               			ToggleCvar( "mod_infinite_ammo" );
+              			return;
+              		}
+              		if ( !Q_stricmp( command, "toggle_ammo2" ) )
+              		{
+              			ToggleCvar( "mod_infinite_ammo2" );
               			return;
               		}
               		if ( !Q_stricmp( command, "close_mod" ) )
@@ -1345,7 +1375,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + mod_menu_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("4/4 Mod Menu + Botao Touch aplicados em clientmode_hlnormal.cpp.")
+          print("4/4 Mod Menu + Infinite Ammo 2 aplicados em clientmode_hlnormal.cpp.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -1372,9 +1402,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Mod Menu)
+      - name: Salvar libserver.so e libclient.so (Mod Menu V2)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-mod-menu-${{ inputs.arch }}
+          name: hl2-mod-menu-v2-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
