@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Warp Cannon V8 na AR2
+      - name: Configurar NDK r19c e aplicar Mod Menu + Warp/Armor/Ammo
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -99,7 +99,9 @@ jobs:
                   i += 1
               return text
 
-          # Detectar se CreateConcussiveBlast e compilado no servidor
+          # =====================================================================
+          # 1) WARP CANNON (OFF/ON) EM weapon_ar2.h E weapon_ar2.cpp
+          # =====================================================================
           has_native_concussive = False
           wscript_txt = ""
           for ws in glob.glob("game/server/**/wscript", recursive=True):
@@ -111,10 +113,8 @@ jobs:
                       fname = os.path.basename(p)
                       if fname in wscript_txt or fname == "npc_strider.cpp":
                           has_native_concussive = True
-                          print("CreateConcussiveBlast nativo encontrado em:", p)
                           break
 
-          # 1) Atualizar weapon_ar2.h garantindo todos os membros sem duplicar
           h_path = "game/server/hl2/weapon_ar2.h"
           with open(h_path, "r", encoding="utf-8", errors="ignore") as f:
               h_txt = f.read()
@@ -132,6 +132,7 @@ jobs:
               ("m_flWarpChargeStart",    "\tfloat\t\tm_flWarpChargeStart;"),
               ("m_flWarpCooldownEnd",    "\tfloat\t\tm_flWarpCooldownEnd;"),
               ("m_flNextChargeShake",    "\tfloat\t\tm_flNextChargeShake;"),
+              ("m_bWarpShotActive",      "\tbool\t\tm_bWarpShotActive;"),
               ("m_bWarpDarkStarted",     "\tbool\t\tm_bWarpDarkStarted;"),
               ("m_bWarpBlueStarted",     "\tbool\t\tm_bWarpBlueStarted;"),
               ("m_bWarpPhase2Started",   "\tbool\t\tm_bWarpPhase2Started;"),
@@ -150,7 +151,6 @@ jobs:
           with open(h_path, "w", encoding="utf-8") as f:
               f.write(h_txt)
 
-          # 2) Atualizar weapon_ar2.cpp
           cpp_path = "game/server/hl2/weapon_ar2.cpp"
           with open(cpp_path, "r", encoding="utf-8", errors="ignore") as f:
               txt = f.read()
@@ -173,6 +173,8 @@ jobs:
               '#include "engine/IEngineSound.h"',
               '#include "takedamageinfo.h"',
               '#include "gamerules.h"',
+              '#include "prop_combine_ball.h"',
+              '#include "soundent.h"',
           ]
           missing_inc = [inc for inc in needed_includes if inc not in txt]
           if missing_inc:
@@ -189,7 +191,9 @@ jobs:
               else "#define HAS_NATIVE_CONCUSSIVE_BLAST 0\n"
           )
 
-          warp_defines = textwrap.dedent("""
+          warp_defines = textwrap.dedent(r"""
+          ConVar mod_warp_cannon( "mod_warp_cannon", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Ativa o Warp Cannon no tiro secundario da AR2 (0=Orbe normal, 1=Warp Cannon)" );
+
           #define WARP_CHARGE_TIME    1.55f
           #define WARP_PINCH_END      0.55f
           #define WARP_DARK_START     0.12f
@@ -211,12 +215,13 @@ jobs:
           #define WARP_BULGE_MAT      "effects/strider_bulge_dudv.vmt"
           """) + concussive_decl
 
-          if '#include "tier0/memdbgon.h"' in txt:
-              txt = txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + warp_defines, 1)
-          elif '#include "weapon_ar2.h"' in txt:
-              txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + warp_defines, 1)
-          else:
-              txt = warp_defines + "\n" + txt
+          if "ConVar mod_warp_cannon" not in txt:
+              if '#include "tier0/memdbgon.h"' in txt:
+                  txt = txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + warp_defines, 1)
+              elif '#include "weapon_ar2.h"' in txt:
+                  txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + warp_defines, 1)
+              else:
+                  txt = warp_defines + "\n" + txt
 
           funcs_to_replace = [
               r'static\s+void\s+WarpCannonConcussiveBlast\s*\([^)]*\)\s*\{',
@@ -245,7 +250,7 @@ jobs:
               )
 
           txt = re.sub(r'(?<![a-zA-Z0-9_.:>-])PrecacheSound\s*\(', 'enginesound->PrecacheSound(', txt)
-          precache_add = textwrap.dedent("""
+          precache_add = textwrap.dedent(r"""
           	PrecacheModel( "effects/blueblacklargebeam.vmt" );
           	PrecacheModel( "effects/strider_muzzle.vmt" );
           	PrecacheModel( "effects/strider_pinch_dudv.vmt" );
@@ -268,14 +273,13 @@ jobs:
                   count=1
               )
 
-          warp_v8_code = textwrap.dedent("""
+          warp_toggle_code = textwrap.dedent(r"""
           static Vector GetWarpMuzzlePos( CBasePlayer *pPlayer )
           {
           	Vector vecSrc = pPlayer->Weapon_ShootPosition();
           	Vector vecForward, vecRight, vecUp;
           	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
 
-          	// Alinhado exatamente na boca do cano da AR2
           	Vector vecMuzzle = vecSrc + ( vecForward * 26.0f ) + ( vecRight * 10.2f ) - ( vecUp * 7.0f );
 
           	trace_t trWall;
@@ -302,6 +306,23 @@ jobs:
           		return;
           	}
 
+          	// Modo desligado: dispara o orbe de energia normal do HL2
+          	if ( !mod_warp_cannon.GetBool() )
+          	{
+          		m_bWarpShotActive = false;
+          		m_flWarpCooldownEnd = 0.0f;
+          		StopWarpChargeEffect();
+
+          		m_bShotDelayed = true;
+          		m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flDelayedFire = gpGlobals->curtime + 0.5f;
+
+          		SendWeaponAnim( ACT_VM_FIDGET );
+          		WeaponSound( SPECIAL1 );
+          		return;
+          	}
+
+          	// Modo ligado: dispara o Warp Cannon V8 do Strider
+          	m_bWarpShotActive = true;
           	m_bShotDelayed = true;
           	m_bWarpDarkStarted = false;
           	m_bWarpBlueStarted = false;
@@ -327,7 +348,6 @@ jobs:
           	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
           	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
 
-          	// Distorcao contida ao redor do cano durante a succao inicial
           	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, vecMuzzle + ( vecForward * 3.0f ), false );
           	if ( pPinch )
           	{
@@ -372,11 +392,10 @@ jobs:
           	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
           	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
 
-          	if ( m_bShotDelayed )
+          	if ( m_bShotDelayed && m_bWarpShotActive )
           	{
           		float flElapsed = gpGlobals->curtime - m_flWarpChargeStart;
 
-          		// Tremor sutil crescente durante a carga
           		if ( gpGlobals->curtime >= m_flNextChargeShake )
           		{
           			m_flNextChargeShake = gpGlobals->curtime + 0.08f;
@@ -388,7 +407,6 @@ jobs:
           			) );
           		}
 
-          		// 1) Distorcao compacta (0.00s -> 0.55s)
           		if ( m_hWarpPinchSprite.Get() )
           		{
           			if ( flElapsed >= WARP_PINCH_END )
@@ -405,7 +423,6 @@ jobs:
           			}
           		}
 
-          		// 2) Escuridao macia corrigida (alpha nao-nulo + SetTransparency atualizado por tick)
           		if ( flElapsed >= WARP_DARK_START && flElapsed < WARP_DARK_END )
           		{
           			if ( !m_bWarpDarkStarted )
@@ -481,7 +498,6 @@ jobs:
           			if ( m_hWarpBlackAuraSprite.Get() ) { UTIL_Remove( m_hWarpBlackAuraSprite.Get() ); m_hWarpBlackAuraSprite = NULL; }
           		}
 
-          		// 3) Halo azul-royal gigante surgindo quando a escuridao dissipa (0.95s -> 1.55s)
           		if ( flElapsed >= WARP_BLUE_START )
           		{
           			if ( !m_bWarpBlueStarted )
@@ -547,7 +563,6 @@ jobs:
           			}
           		}
 
-          		// 4) Nucleo branco intenso + fio fino de mira nos 0.50s finais (1.05s -> 1.55s)
           		if ( flElapsed >= WARP_PHASE2_START )
           		{
           			float flPhase2Frac = clamp( (flElapsed - WARP_PHASE2_START) / (WARP_CHARGE_TIME - WARP_PHASE2_START), 0.0f, 1.0f );
@@ -624,7 +639,6 @@ jobs:
           	}
           	else if ( m_flWarpCooldownEnd > 0.0f )
           	{
-          		// Fase final: brilho azul-branco no cano esfriando devagar por 1.85s
           		float flTimeLeft = m_flWarpCooldownEnd - gpGlobals->curtime;
           		float flRemain = flTimeLeft / WARP_COOLDOWN_TIME;
           		if ( flRemain <= 0.0f )
@@ -692,8 +706,10 @@ jobs:
           	if ( m_bShotDelayed )
           	{
           		m_bShotDelayed = false;
-          		StopSound( "npc/strider/charging.wav" );
+          		if ( m_bWarpShotActive )
+          			StopSound( "npc/strider/charging.wav" );
           	}
+          	m_bWarpShotActive = false;
           	m_flWarpCooldownEnd = 0.0f;
           	StopWarpChargeEffect();
           	return BaseClass::Holster( pSwitchingTo );
@@ -706,12 +722,34 @@ jobs:
           	CBasePlayer *pOwner = ToBasePlayer( GetOwner() );
           	if ( !pOwner )
           	{
+          		m_bWarpShotActive = false;
           		StopWarpChargeEffect();
           		return;
           	}
 
           	pOwner->RemoveAmmo( 1, m_iSecondaryAmmoType );
-          	FireWarpCannon( pOwner );
+
+          	if ( m_bWarpShotActive )
+          	{
+          		m_bWarpShotActive = false;
+          		FireWarpCannon( pOwner );
+          		return;
+          	}
+
+          	// Disparo padrao do orbe de energia da AR2
+          	WeaponSound( WPN_DOUBLE );
+          	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
+          	pOwner->SetAnimation( PLAYER_ATTACK1 );
+
+          	Vector vecSrc = pOwner->Weapon_ShootPosition();
+          	Vector vecAiming = pOwner->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
+          	Vector vecVelocity = vecAiming * 1000.0f;
+
+          	CreateCombineBall( vecSrc, vecVelocity, 10.0f, 150.0f, 4.0f, pOwner );
+
+          	pOwner->ViewPunch( QAngle( random->RandomFloat( -8.0f, -12.0f ), random->RandomFloat( 1.0f, 2.0f ), 0.0f ) );
+          	CSoundEnt::InsertSound( SOUND_COMBAT, GetAbsOrigin(), 600, 0.2f, GetOwner() );
+          	m_flNextSecondaryAttack = gpGlobals->curtime + 0.5f;
           }
 
           void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
@@ -831,35 +869,512 @@ jobs:
           }
           """)
 
-          txt = txt.rstrip() + "\n\n" + warp_v8_code + "\n"
-
+          txt = txt.rstrip() + "\n\n" + warp_toggle_code + "\n"
           with open(cpp_path, "w", encoding="utf-8") as f:
               f.write(txt)
-          print("Warp Cannon V8 aplicado com sucesso!")
+          print("1/4 weapon_ar2 atualizado (Warp Cannon OFF/ON).")
+
+          # =====================================================================
+          # 2) INFINITE AMMO (OFF/ON) EM basecombatcharacter.cpp E basecombatweapon_shared
+          # =====================================================================
+          bcc_path = "game/server/basecombatcharacter.cpp"
+          with open(bcc_path, "r", encoding="utf-8", errors="ignore") as f:
+              bcc_txt = f.read()
+
+          if "ConVar mod_infinite_ammo" not in bcc_txt:
+              ammo_cvar = '\nConVar mod_infinite_ammo( "mod_infinite_ammo", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Municao infinita em todas as armas, incluindo ALT" );\n'
+              if '#include "tier0/memdbgon.h"' in bcc_txt:
+                  bcc_txt = bcc_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"' + ammo_cvar, 1)
+              else:
+                  bcc_txt = ammo_cvar + bcc_txt
+
+          bcc_txt = re.sub(
+              r'(void\s+CBaseCombatCharacter::RemoveAmmo\s*\([^)]*\)\s*\{)',
+              r'\1\n\tif ( IsPlayer() && mod_infinite_ammo.GetBool() ) return;\n',
+              bcc_txt
+          )
+          with open(bcc_path, "w", encoding="utf-8") as f:
+              f.write(bcc_txt)
+
+          wep_h_path = "game/shared/basecombatweapon_shared.h"
+          with open(wep_h_path, "r", encoding="utf-8", errors="ignore") as f:
+              wep_h = f.read()
+
+          if "ModRefillInfiniteAmmo" not in wep_h:
+              wep_h = re.sub(
+                  r'(virtual\s+void\s+ItemPostFrame\s*\()',
+                  '#ifdef GAME_DLL\n\tvoid\t\t\tModRefillInfiniteAmmo( void );\n#endif\n\t\\1',
+                  wep_h,
+                  count=1
+              )
+              with open(wep_h_path, "w", encoding="utf-8") as f:
+                  f.write(wep_h)
+
+          wep_cpp_path = "game/shared/basecombatweapon_shared.cpp"
+          with open(wep_cpp_path, "r", encoding="utf-8", errors="ignore") as f:
+              wep_cpp = f.read()
+
+          if "CBaseCombatWeapon::ModRefillInfiniteAmmo" not in wep_cpp:
+              wep_cpp += textwrap.dedent(r"""
+
+              #ifdef GAME_DLL
+              extern ConVar mod_infinite_ammo;
+              void CBaseCombatWeapon::ModRefillInfiniteAmmo( void )
+              {
+              	if ( !mod_infinite_ammo.GetBool() )
+              		return;
+
+              	CBaseCombatCharacter *pModOwner = GetOwner();
+              	if ( !pModOwner || !pModOwner->IsPlayer() )
+              		return;
+
+              	if ( UsesClipsForAmmo1() && !FClassnameIs( this, "weapon_crossbow" ) )
+              	{
+              		int iMax1 = GetMaxClip1();
+              		if ( iMax1 > 0 && m_iClip1 < iMax1 )
+              			m_iClip1 = iMax1;
+              	}
+
+              	if ( UsesClipsForAmmo2() )
+              	{
+              		int iMax2 = GetMaxClip2();
+              		if ( iMax2 > 0 && m_iClip2 < iMax2 )
+              			m_iClip2 = iMax2;
+              	}
+
+              	if ( m_iPrimaryAmmoType >= 0 && pModOwner->GetAmmoCount( m_iPrimaryAmmoType ) <= 0 )
+              	{
+              		pModOwner->GiveAmmo( 1, m_iPrimaryAmmoType, true );
+              	}
+
+              	if ( m_iSecondaryAmmoType >= 0 && pModOwner->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
+              	{
+              		pModOwner->GiveAmmo( 1, m_iSecondaryAmmoType, true );
+              	}
+              }
+              #endif
+              """)
+              with open(wep_cpp_path, "w", encoding="utf-8") as f:
+                  f.write(wep_cpp)
+          print("2/4 Infinite Ammo aplicado (pentes, reserva e ALT).")
+
+          # =====================================================================
+          # 3) INFINITE ARMOR (OFF/ON) + REFILL DE MUNICAO EM player.cpp
+          # =====================================================================
+          pl_path = "game/server/player.cpp"
+          with open(pl_path, "r", encoding="utf-8", errors="ignore") as f:
+              pl_txt = f.read()
+
+          if "ConVar mod_infinite_armor" not in pl_txt:
+              pl_cvar = textwrap.dedent(r"""
+              ConVar mod_infinite_armor( "mod_infinite_armor", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Impede o Suit de diminuir ao tomar dano" );
+              extern ConVar mod_infinite_ammo;
+              """)
+              if '#include "tier0/memdbgon.h"' in pl_txt:
+                  pl_txt = pl_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + pl_cvar, 1)
+              else:
+                  pl_txt = pl_cvar + pl_txt
+
+          if "CModInfiniteArmorGuard" not in pl_txt:
+              guard_def = textwrap.dedent(r"""
+              struct CModInfiniteArmorGuard
+              {
+              	CBasePlayer *m_pPlayer;
+              	int m_iSavedArmor;
+              	CModInfiniteArmorGuard( CBasePlayer *p ) : m_pPlayer( p ), m_iSavedArmor( p ? p->ArmorValue() : 0 ) {}
+              	~CModInfiniteArmorGuard()
+              	{
+              		if ( m_pPlayer && mod_infinite_armor.GetBool() && m_pPlayer->ArmorValue() < m_iSavedArmor )
+              		{
+              			m_pPlayer->SetArmorValue( m_iSavedArmor );
+              		}
+              	}
+              };
+              """)
+              pl_txt = re.sub(
+                  r'(int\s+CBasePlayer::OnTakeDamage\s*\([^)]*\)\s*\{)',
+                  guard_def + r'\1\n\tCModInfiniteArmorGuard _modArmorGuard( this );\n',
+                  pl_txt,
+                  count=1
+              )
+
+          if "mod_infinite_armor.GetBool() ) return;" not in pl_txt:
+              pl_txt = re.sub(
+                  r'(void\s+CBasePlayer::IncrementArmorValue\s*\(\s*int\s+(\w+)[^)]*\)\s*\{)',
+                  r'\1\n\tif ( \2 < 0 && mod_infinite_armor.GetBool() ) return;\n',
+                  pl_txt,
+                  count=1
+              )
+
+          if "ModRefillInfiniteAmmo();" not in pl_txt:
+              pl_txt = re.sub(
+                  r'(void\s+CBasePlayer::PostThink\s*\([^)]*\)\s*\{)',
+                  r'\1\n\tif ( mod_infinite_ammo.GetBool() )\n\t{\n\t\tCBaseCombatWeapon *pModWep = GetActiveWeapon();\n\t\tif ( pModWep ) pModWep->ModRefillInfiniteAmmo();\n\t}\n',
+                  pl_txt,
+                  count=1
+              )
+
+          with open(pl_path, "w", encoding="utf-8") as f:
+              f.write(pl_txt)
+          print("3/4 Infinite Armor aplicado em player.cpp.")
+
+          # =====================================================================
+          # 4) BOTAO NOVO NA TELA + MOD MENU VGUI2 EM clientmode_hlnormal.cpp
+          # =====================================================================
+          # Detectar uma textura valida ja usada pelos botoes touch do motor
+          touch_tex = "vgui/touch/menu"
+          for tf in glob.glob("**/touch.cpp", recursive=True):
+              with open(tf, "r", encoding="utf-8", errors="ignore") as f:
+                  ttxt = f.read()
+              found_tex = re.findall(r'"(vgui/touch/[^"]+)"', ttxt)
+              if found_tex:
+                  for pref in ("edit", "menu", "show_weapons", "console"):
+                      matches = [t for t in found_tex if pref in t.lower()]
+                      if matches:
+                          touch_tex = matches[0]
+                          break
+                  else:
+                      touch_tex = found_tex[0]
+              print("Arquivo touch encontrado:", tf, "| Textura selecionada:", touch_tex)
+              break
+
+          cm_path = "game/client/hl2/clientmode_hlnormal.cpp"
+          with open(cm_path, "r", encoding="utf-8", errors="ignore") as f:
+              cm_txt = f.read()
+
+          cm_includes = [
+              '#include "ienginevgui.h"',
+              '#include <vgui/ISurface.h>',
+              '#include <vgui/IScheme.h>',
+              '#include <vgui/IVGui.h>',
+              '#include <vgui_controls/Frame.h>',
+              '#include <vgui_controls/Button.h>',
+              '#include <vgui_controls/Label.h>',
+          ]
+          missing_cm = [inc for inc in cm_includes if inc not in cm_txt]
+          if missing_cm:
+              inc_str = "\n".join(missing_cm) + "\n"
+              if '#include "tier0/memdbgon.h"' in cm_txt:
+                  cm_txt = cm_txt.replace('#include "tier0/memdbgon.h"', inc_str + '#include "tier0/memdbgon.h"', 1)
+              elif '#include "cbase.h"' in cm_txt:
+                  cm_txt = cm_txt.replace('#include "cbase.h"', '#include "cbase.h"\n' + inc_str, 1)
+              else:
+                  cm_txt = inc_str + cm_txt
+
+          if "class CModMenuFrame" not in cm_txt:
+              mod_menu_code = textwrap.dedent(r"""
+              // =========================================================================
+              // MOD MENU VGUI2 + BOTAO TOUCH NA TELA
+              // =========================================================================
+              class CModToggleButton : public vgui::Button
+              {
+              	DECLARE_CLASS_SIMPLE( CModToggleButton, vgui::Button );
+              public:
+              	bool m_bActive;
+              	bool m_bIsCloseBtn;
+              	Color m_OnColor;
+
+              	CModToggleButton( vgui::Panel *parent, const char *name, const char *text, vgui::Panel *target, const char *cmd, Color onColor, bool isClose = false )
+              		: BaseClass( parent, name, text, target, cmd )
+              		, m_bActive( false )
+              		, m_bIsCloseBtn( isClose )
+              		, m_OnColor( onColor )
+              	{
+              		SetPaintBackgroundEnabled( true );
+              		SetPaintBorderEnabled( false );
+              		SetContentAlignment( vgui::Label::a_center );
+              	}
+
+              	virtual void ApplySchemeSettings( vgui::IScheme *pScheme )
+              	{
+              		BaseClass::ApplySchemeSettings( pScheme );
+              		SetFgColor( Color( 255, 255, 255, 255 ) );
+              		SetDefaultColor( Color( 255, 255, 255, 255 ), Color( 0, 0, 0, 0 ) );
+              		SetArmedColor( Color( 255, 255, 255, 255 ), Color( 0, 0, 0, 0 ) );
+              		SetDepressedColor( Color( 255, 255, 255, 255 ), Color( 0, 0, 0, 0 ) );
+              	}
+
+              	virtual void PaintBackground( void )
+              	{
+              		int w, h;
+              		GetSize( w, h );
+
+              		Color bg;
+              		Color border;
+              		if ( m_bIsCloseBtn )
+              		{
+              			bg = IsDepressed() ? Color( 130, 42, 42, 245 ) : Color( 85, 30, 30, 235 );
+              			border = Color( 220, 95, 95, 255 );
+              		}
+              		else if ( m_bActive )
+              		{
+              			bg = m_OnColor;
+              			border = Color( 170, 245, 255, 255 );
+              		}
+              		else
+              		{
+              			bg = IsDepressed() ? Color( 68, 72, 82, 245 ) : Color( 38, 42, 52, 235 );
+              			border = Color( 125, 135, 155, 220 );
+              		}
+
+              		vgui::surface()->DrawSetColor( bg );
+              		vgui::surface()->DrawFilledRect( 0, 0, w, h );
+
+              		vgui::surface()->DrawSetColor( border );
+              		vgui::surface()->DrawOutlinedRect( 0, 0, w, h );
+              		vgui::surface()->DrawOutlinedRect( 1, 1, w - 1, h - 1 );
+              	}
+              };
+
+              class CModMenuFrame : public vgui::Frame
+              {
+              	DECLARE_CLASS_SIMPLE( CModMenuFrame, vgui::Frame );
+              public:
+              	CModToggleButton *m_pBtnWarp;
+              	CModToggleButton *m_pBtnArmor;
+              	CModToggleButton *m_pBtnAmmo;
+              	CModToggleButton *m_pBtnClose;
+              	vgui::HFont m_hBtnFont;
+
+              	CModMenuFrame( vgui::VPANEL parent )
+              		: BaseClass( NULL, "ModMenuFrame" )
+              		, m_hBtnFont( vgui::INVALID_FONT )
+              	{
+              		SetParent( parent );
+              		SetTitle( "MOD MENU", true );
+              		SetSizeable( false );
+              		SetMoveable( true );
+              		SetCloseButtonVisible( true );
+              		SetMinimizeButtonVisible( false );
+              		SetMaximizeButtonVisible( false );
+              		SetMenuButtonVisible( false );
+              		SetDeleteSelfOnClose( false );
+              		SetProportional( false );
+              		SetScheme( "ClientScheme" );
+
+              		m_pBtnWarp  = new CModToggleButton( this, "BtnWarp",  "Warp Cannon: OFF",    this, "toggle_warp",  Color( 22, 105, 215, 242 ) );
+              		m_pBtnArmor = new CModToggleButton( this, "BtnArmor", "Infinite Armor: OFF", this, "toggle_armor", Color( 28, 138, 72, 242 ) );
+              		m_pBtnAmmo  = new CModToggleButton( this, "BtnAmmo",  "Infinite Ammo: OFF",  this, "toggle_ammo",  Color( 185, 118, 22, 242 ) );
+              		m_pBtnClose = new CModToggleButton( this, "BtnClose", "FECHAR",              this, "close_mod",    Color( 85, 30, 30, 235 ), true );
+
+              		SetVisible( false );
+              		SetMouseInputEnabled( false );
+              		SetKeyBoardInputEnabled( false );
+              	}
+
+              	virtual void ApplySchemeSettings( vgui::IScheme *pScheme )
+              	{
+              		BaseClass::ApplySchemeSettings( pScheme );
+              		SetBgColor( Color( 16, 20, 28, 238 ) );
+
+              		m_hBtnFont = pScheme->GetFont( "Trebuchet24", true );
+              		if ( !m_hBtnFont ) m_hBtnFont = pScheme->GetFont( "HudHintTextLarge", true );
+              		if ( !m_hBtnFont ) m_hBtnFont = pScheme->GetFont( "DefaultLarge", true );
+              		if ( !m_hBtnFont ) m_hBtnFont = pScheme->GetFont( "Default", true );
+
+              		if ( m_hBtnFont )
+              		{
+              			m_pBtnWarp->SetFont( m_hBtnFont );
+              			m_pBtnArmor->SetFont( m_hBtnFont );
+              			m_pBtnAmmo->SetFont( m_hBtnFont );
+              			m_pBtnClose->SetFont( m_hBtnFont );
+              		}
+              	}
+
+              	virtual void PaintBackground( void )
+              	{
+              		int w, h;
+              		GetSize( w, h );
+
+              		vgui::surface()->DrawSetColor( Color( 14, 18, 26, 238 ) );
+              		vgui::surface()->DrawFilledRect( 0, 0, w, h );
+
+              		vgui::surface()->DrawSetColor( Color( 45, 170, 255, 230 ) );
+              		vgui::surface()->DrawOutlinedRect( 0, 0, w, h );
+              		vgui::surface()->DrawOutlinedRect( 1, 1, w - 1, h - 1 );
+              	}
+
+              	bool GetCvarBool( const char *szName )
+              	{
+              		ConVar *pVar = cvar ? cvar->FindVar( szName ) : NULL;
+              		return pVar ? pVar->GetBool() : false;
+              	}
+
+              	void ToggleCvar( const char *szName )
+              	{
+              		bool bNew = !GetCvarBool( szName );
+              		ConVar *pVar = cvar ? cvar->FindVar( szName ) : NULL;
+              		if ( pVar )
+              			pVar->SetValue( bNew ? 1 : 0 );
+
+              		char szCmd[128];
+              		Q_snprintf( szCmd, sizeof(szCmd), "%s %d\n", szName, bNew ? 1 : 0 );
+              		engine->ClientCmd_Unrestricted( szCmd );
+              		vgui::surface()->PlaySound( "UI/buttonclick.wav" );
+              		RefreshButtons();
+              	}
+
+              	void RefreshButtons( void )
+              	{
+              		bool bWarp  = GetCvarBool( "mod_warp_cannon" );
+              		bool bArmor = GetCvarBool( "mod_infinite_armor" );
+              		bool bAmmo  = GetCvarBool( "mod_infinite_ammo" );
+
+              		m_pBtnWarp->m_bActive  = bWarp;
+              		m_pBtnArmor->m_bActive = bArmor;
+              		m_pBtnAmmo->m_bActive  = bAmmo;
+
+              		m_pBtnWarp->SetText(  bWarp  ? "Warp Cannon: ON"    : "Warp Cannon: OFF" );
+              		m_pBtnArmor->SetText( bArmor ? "Infinite Armor: ON" : "Infinite Armor: OFF" );
+              		m_pBtnAmmo->SetText(  bAmmo  ? "Infinite Ammo: ON"  : "Infinite Ammo: OFF" );
+              	}
+
+              	void UpdateLayout( void )
+              	{
+              		int sw, sh;
+              		vgui::surface()->GetScreenSize( sw, sh );
+
+              		int fw = clamp( (int)( sh * 0.78f ), 320, sw - 40 );
+              		int fh = clamp( (int)( sh * 0.78f ), 270, sh - 30 );
+              		SetBounds( ( sw - fw ) / 2, ( sh - fh ) / 2, fw, fh );
+
+              		int padX = clamp( fw / 14, 14, 36 );
+              		int topY = clamp( fh / 7, 36, 62 );
+              		int gapY = clamp( fh / 28, 8, 18 );
+              		int btnW = fw - ( padX * 2 );
+              		int btnH = ( fh - topY - ( gapY * 5 ) ) / 4;
+
+              		m_pBtnWarp->SetBounds(  padX, topY + ( btnH + gapY ) * 0, btnW, btnH );
+              		m_pBtnArmor->SetBounds( padX, topY + ( btnH + gapY ) * 1, btnW, btnH );
+              		m_pBtnAmmo->SetBounds(  padX, topY + ( btnH + gapY ) * 2, btnW, btnH );
+              		m_pBtnClose->SetBounds( padX, topY + ( btnH + gapY ) * 3, btnW, btnH );
+              	}
+
+              	void OpenMenu( void )
+              	{
+              		UpdateLayout();
+              		RefreshButtons();
+              		MakePopup();
+              		SetMouseInputEnabled( true );
+              		SetKeyBoardInputEnabled( false );
+              		Activate();
+              	}
+
+              	void CloseMenu( void )
+              	{
+              		SetVisible( false );
+              		SetMouseInputEnabled( false );
+              		SetKeyBoardInputEnabled( false );
+              	}
+
+              	virtual void OnClose( void )
+              	{
+              		CloseMenu();
+              	}
+
+              	virtual void OnCommand( const char *command )
+              	{
+              		if ( !Q_stricmp( command, "toggle_warp" ) )
+              		{
+              			ToggleCvar( "mod_warp_cannon" );
+              			return;
+              		}
+              		if ( !Q_stricmp( command, "toggle_armor" ) )
+              		{
+              			ToggleCvar( "mod_infinite_armor" );
+              			return;
+              		}
+              		if ( !Q_stricmp( command, "toggle_ammo" ) )
+              		{
+              			ToggleCvar( "mod_infinite_ammo" );
+              			return;
+              		}
+              		if ( !Q_stricmp( command, "close_mod" ) )
+              		{
+              			CloseMenu();
+              			return;
+              		}
+              		BaseClass::OnCommand( command );
+              	}
+              };
+
+              static CModMenuFrame *g_pModMenuFrame = NULL;
+              static bool g_bModTouchButtonAdded = false;
+
+              static void EnsureModTouchButton( void )
+              {
+              	if ( g_bModTouchButtonAdded )
+              		return;
+              	g_bModTouchButtonAdded = true;
+              	engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__MOD_TOUCH_TEX__\" \"mod_menu\" 0.465 0.015 0.535 0.135 0 195 255 230\n" );
+              }
+
+              CON_COMMAND( mod_menu, "Abre ou fecha o menu de mods" )
+              {
+              	if ( !g_pModMenuFrame )
+              	{
+              		vgui::VPANEL parent = enginevgui->GetPanel( PANEL_CLIENTDLL );
+              		g_pModMenuFrame = new CModMenuFrame( parent );
+              	}
+
+              	if ( g_pModMenuFrame->IsVisible() )
+              		g_pModMenuFrame->CloseMenu();
+              	else
+              		g_pModMenuFrame->OpenMenu();
+              }
+
+              class CModMenuGameSystem : public CAutoGameSystem
+              {
+              public:
+              	CModMenuGameSystem() : CAutoGameSystem( "ModMenuGameSystem" ) {}
+
+              	virtual void LevelInitPostEntity( void )
+              	{
+              		EnsureModTouchButton();
+              	}
+
+              	virtual void LevelShutdownPreEntity( void )
+              	{
+              		if ( g_pModMenuFrame && g_pModMenuFrame->IsVisible() )
+              			g_pModMenuFrame->CloseMenu();
+              	}
+              };
+              static CModMenuGameSystem g_ModMenuGameSystem;
+              """)
+              mod_menu_code = mod_menu_code.replace("__MOD_TOUCH_TEX__", touch_tex)
+              cm_txt = cm_txt.rstrip() + "\n\n" + mod_menu_code + "\n"
+              with open(cm_path, "w", encoding="utf-8") as f:
+                  f.write(cm_txt)
+          print("4/4 Mod Menu + Botao Touch aplicados em clientmode_hlnormal.cpp.")
           PYEOF
 
-      - name: Compilar apenas libserver.so (rapido)
+      - name: Compilar libserver.so e libclient.so
         run: |
           export ANDROID_NDK_HOME="$HOME/android-ndk-r19c"
           export ANDROID_NDK="$HOME/android-ndk-r19c"
 
           python3 ./waf configure -T release --togles --disable-warns --skip-sdl2-sanity-check --android=${{ inputs.arch }},clang,21 --build-games=hl2
-          python3 ./waf build -j$(nproc) --targets=server
+
+          CLIENT_TARGET=$(python3 ./waf list 2>/dev/null | tr -d "' " | grep -E '(^|/)client(_hl2)?$' | head -n 1 || true)
+          [ -z "$CLIENT_TARGET" ] && CLIENT_TARGET="client"
+          echo "Compilando alvos: server,$CLIENT_TARGET"
+
+          python3 ./waf build -j$(nproc) --targets="server,$CLIENT_TARGET"
 
           mkdir -p out_libs
-          find build -type f -name "libserver.so" -exec cp -f {} out_libs/ \;
+          find build -type f \( -name "libserver.so" -o -name "libclient.so" \) -exec cp -f {} out_libs/ \;
 
           if [ "${{ inputs.arch }}" = "aarch64" ]; then
             STRIP_BIN="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/aarch64-linux-android/bin/strip"
           else
             STRIP_BIN="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/arm-linux-androideabi/bin/strip"
           fi
-          "$STRIP_BIN" --strip-unneeded out_libs/libserver.so || true
+          "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so V8
+      - name: Salvar libserver.so e libclient.so (Mod Menu)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-warp-v8-${{ inputs.arch }}
+          name: hl2-mod-menu-${{ inputs.arch }}
           if-no-files-found: error
-          path: out_libs/libserver.so
+          path: out_libs/*.so
