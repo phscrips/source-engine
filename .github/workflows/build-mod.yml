@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Warp Cannon V2 na AR2
+      - name: Configurar NDK r19c e aplicar Warp Cannon V3 na AR2
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -99,6 +99,34 @@ jobs:
                   i += 1
               return text
 
+          # Detectar material real da esfera negra no proprio codigo do Strider
+          black_mat = "sprites/steam1.vmt"
+          strider_client = "game/client/hl2/c_npc_strider.cpp"
+          if os.path.exists(strider_client):
+              with open(strider_client, "r", encoding="utf-8", errors="ignore") as f:
+                  sc = f.read()
+              m_blk = re.search(r'"((?:effects|sprites)/[^"]*blackball[^"]*)"', sc, re.IGNORECASE)
+              if m_blk:
+                  black_mat = m_blk.group(1)
+                  if not black_mat.endswith(".vmt"):
+                      black_mat += ".vmt"
+          print("Material da esfera negra selecionado:", black_mat)
+
+          # Detectar se CreateConcussiveBlast e compilado no servidor
+          has_native_concussive = False
+          wscript_txt = ""
+          for ws in glob.glob("game/server/**/wscript", recursive=True):
+              with open(ws, "r", encoding="utf-8", errors="ignore") as f:
+                  wscript_txt += f.read() + "\n"
+          for p in glob.glob("game/server/hl2/*.cpp"):
+              with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                  if "void CreateConcussiveBlast(" in f.read():
+                      fname = os.path.basename(p)
+                      if fname in wscript_txt or fname == "npc_strider.cpp":
+                          has_native_concussive = True
+                          print("CreateConcussiveBlast nativo encontrado em:", p)
+                          break
+
           # 1) Atualizar weapon_ar2.h
           h_path = "game/server/hl2/weapon_ar2.h"
           with open(h_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -110,6 +138,7 @@ jobs:
           	EHANDLE		m_hWarpCoreSprite;
           	EHANDLE		m_hWarpGuideBeam;
           	float		m_flWarpCooldownEnd;
+          	float		m_flNextChargeShake;
           	bool		m_bWarpPhase2Started;
 
           	void		UpdateWarpCannonEffects( void );
@@ -132,6 +161,8 @@ jobs:
                   	virtual bool	Holster( CBaseCombatWeapon *pSwitchingTo = NULL );
                   """)
                   h_txt = h_txt.replace("m_bShotDelayed;", "m_bShotDelayed;\n" + full_members, 1)
+          elif "m_flNextChargeShake" not in h_txt:
+              h_txt = h_txt.replace("m_flWarpCooldownEnd;", "m_flWarpCooldownEnd;\n\tfloat\t\tm_flNextChargeShake;", 1)
 
           with open(h_path, "w", encoding="utf-8") as f:
               f.write(h_txt)
@@ -148,7 +179,7 @@ jobs:
 
           txt = re.sub(r'#include\s+"[Ss]prite\.h"\s*\n?', '', txt)
           txt = re.sub(r'extern\s+void\s+CreateConcussiveBlast\s*\([^;]*\)\s*;', '', txt)
-          txt = re.sub(r'#define\s+WARP_[A-Z0-9_]+[^\n]*\n?', '', txt)
+          txt = re.sub(r'#define\s+(?:WARP_|HAS_NATIVE_CONCUSSIVE)[A-Z0-9_]*[^\n]*\n?', '', txt)
 
           needed_includes = [
               f'#include "{sprite_inc}"',
@@ -168,20 +199,28 @@ jobs:
               else:
                   txt = inc_block + txt
 
-          warp_defines = textwrap.dedent("""
-          #define WARP_CHARGE_TIME    1.45f
-          #define WARP_PHASE1_TIME    0.78f
-          #define WARP_COOLDOWN_TIME  1.25f
+          concussive_decl = (
+              "#define HAS_NATIVE_CONCUSSIVE_BLAST 1\n"
+              "extern void CreateConcussiveBlast( const Vector &origin, const Vector &surfaceNormal, CBaseEntity *pOwner, float magnitude );\n"
+              if has_native_concussive
+              else "#define HAS_NATIVE_CONCUSSIVE_BLAST 0\n"
+          )
+
+          warp_defines = textwrap.dedent(f"""
+          #define WARP_CHARGE_TIME    1.32f
+          #define WARP_PHASE1_TIME    0.68f
+          #define WARP_COOLDOWN_TIME  1.40f
           #define WARP_BEAM_MATERIAL  "effects/blueblacklargebeam.vmt"
           #define WARP_BEAM_OUTER     "effects/blueblacklargebeam.vmt"
           #define WARP_BEAM_MID       "sprites/physbeam.vmt"
           #define WARP_BEAM_CORE      "sprites/laserbeam.vmt"
           #define WARP_MUZZLE_MAT     "effects/strider_muzzle.vmt"
           #define WARP_GLOW_MAT       "sprites/glow01.vmt"
-          #define WARP_BLACK_MAT      "particle/particle_smokegrenade.vmt"
+          #define WARP_BLACK_MAT      "{black_mat}"
           #define WARP_PINCH_MAT      "effects/strider_pinch_dudv.vmt"
           #define WARP_BULGE_MAT      "effects/strider_bulge_dudv.vmt"
-          """)
+          """) + concussive_decl
+
           if '#include "tier0/memdbgon.h"' in txt:
               txt = txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + warp_defines, 1)
           elif '#include "weapon_ar2.h"' in txt:
@@ -189,7 +228,6 @@ jobs:
           else:
               txt = warp_defines + "\n" + txt
 
-          # Remover versoes anteriores das funcoes do Warp Cannon
           funcs_to_replace = [
               r'static\s+void\s+WarpCannonConcussiveBlast\s*\([^)]*\)\s*\{',
               r'static\s+Vector\s+GetWarpMuzzlePos\s*\([^)]*\)\s*\{',
@@ -208,7 +246,6 @@ jobs:
                       break
                   txt = new_txt
 
-          # Injetar chamada continua em ItemPostFrame
           if "UpdateWarpCannonEffects();" not in txt:
               txt = re.sub(
                   r'(void\s+CWeaponAR2::ItemPostFrame\s*\([^)]*\)\s*\{)',
@@ -217,9 +254,8 @@ jobs:
                   count=1
               )
 
-          # Garantir Precache de todos os materiais e sons
           txt = re.sub(r'(?<![a-zA-Z0-9_.:>-])PrecacheSound\s*\(', 'enginesound->PrecacheSound(', txt)
-          precache_add = textwrap.dedent("""
+          precache_add = textwrap.dedent(f"""
           	PrecacheModel( "effects/blueblacklargebeam.vmt" );
           	PrecacheModel( "effects/strider_muzzle.vmt" );
           	PrecacheModel( "effects/strider_pinch_dudv.vmt" );
@@ -227,12 +263,13 @@ jobs:
           	PrecacheModel( "sprites/physbeam.vmt" );
           	PrecacheModel( "sprites/laserbeam.vmt" );
           	PrecacheModel( "sprites/glow01.vmt" );
-          	PrecacheModel( "particle/particle_smokegrenade.vmt" );
+          	PrecacheModel( "{black_mat}" );
           	PrecacheScriptSound( "NPC_Strider.Charge" );
+          	PrecacheScriptSound( "NPC_Strider.Fire" );
           	enginesound->PrecacheSound( "npc/strider/charging.wav", true );
           	enginesound->PrecacheSound( "npc/strider/fire.wav", true );
           """)
-          if "particle/particle_smokegrenade.vmt" not in txt:
+          if black_mat not in txt.split("CWeaponAR2::Precache", 1)[-1][:1600]:
               txt = re.sub(
                   r'(void\s+CWeaponAR2::Precache\s*\([^)]*\)\s*\{)',
                   r'\1' + precache_add,
@@ -240,13 +277,22 @@ jobs:
                   count=1
               )
 
-          warp_v2_code = textwrap.dedent("""
+          warp_v3_code = textwrap.dedent("""
           static Vector GetWarpMuzzlePos( CBasePlayer *pPlayer )
           {
           	Vector vecSrc = pPlayer->Weapon_ShootPosition();
           	Vector vecForward, vecRight, vecUp;
           	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
-          	return vecSrc + ( vecForward * 20.0f ) + ( vecRight * 5.5f ) - ( vecUp * 4.5f );
+
+          	// Posicao 3D exatamente na ponta do cano da AR2 em primeira pessoa
+          	Vector vecMuzzle = vecSrc + ( vecForward * 28.0f ) + ( vecRight * 7.8f ) - ( vecUp * 4.8f );
+
+          	trace_t trWall;
+          	UTIL_TraceLine( vecSrc, vecMuzzle, MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trWall );
+          	if ( trWall.fraction < 1.0f )
+          		return trWall.endpos - ( vecForward * 2.5f );
+
+          	return vecMuzzle;
           }
 
           void CWeaponAR2::SecondaryAttack( void )
@@ -269,9 +315,10 @@ jobs:
           	m_bWarpPhase2Started = false;
           	m_flWarpCooldownEnd = 0.0f;
           	m_flWarpChargeStart = gpGlobals->curtime;
+          	m_flNextChargeShake = gpGlobals->curtime + 0.35f;
           	m_flDelayedFire = gpGlobals->curtime + WARP_CHARGE_TIME;
           	m_flNextPrimaryAttack = m_flDelayedFire + 0.65f;
-          	m_flNextSecondaryAttack = m_flDelayedFire + 1.35f;
+          	m_flNextSecondaryAttack = m_flDelayedFire + 1.45f;
 
           	SendWeaponAnim( ACT_VM_FIDGET );
           	EmitSound( "npc/strider/charging.wav" );
@@ -283,29 +330,27 @@ jobs:
           {
           	StopWarpChargeEffect();
 
-          	CBaseViewModel *pVM = pPlayer->GetViewModel();
-          	if ( !pVM )
-          		return;
+          	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
 
-          	int iAtt = pVM->LookupAttachment( "muzzle" );
-
-          	// Fase 1: esfera preta sugando a luz na ponta do cano
-          	CSprite *pBlack = CSprite::SpriteCreate( WARP_BLACK_MAT, GetAbsOrigin(), false );
+          	// Fase 1: esfera preta solida crescendo diretamente na ponta do cano
+          	CSprite *pBlack = CSprite::SpriteCreate( WARP_BLACK_MAT, vecMuzzle, false );
           	if ( pBlack )
           	{
-          		pBlack->SetTransparency( kRenderTransAlpha, 0, 0, 0, 245, kRenderFxNone );
-          		pBlack->SetAttachment( pVM, iAtt );
-          		pBlack->SetScale( 0.06f );
+          		pBlack->SetMoveType( MOVETYPE_NONE );
+          		pBlack->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          		pBlack->SetTransparency( kRenderTransAlpha, 0, 0, 0, 250, kRenderFxNone );
+          		pBlack->SetScale( 0.04f );
           		m_hWarpBlackSprite = pBlack;
           	}
 
-          	// Distorcao espacial puxando o cenario para o cano
-          	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, GetAbsOrigin(), false );
+          	// Distorcao de succao pequena e localizada apenas ao redor da ponta do cano
+          	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, vecMuzzle, false );
           	if ( pPinch )
           	{
+          		pPinch->SetMoveType( MOVETYPE_NONE );
+          		pPinch->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
           		pPinch->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
-          		pPinch->SetAttachment( pVM, iAtt );
-          		pPinch->SetScale( 1.35f );
+          		pPinch->SetScale( 0.36f );
           		m_hWarpPinchSprite = pPinch;
           	}
           }
@@ -336,17 +381,39 @@ jobs:
           	if ( !pPlayer )
           		return;
 
+          	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
+
           	if ( m_bShotDelayed )
           	{
           		float flElapsed = gpGlobals->curtime - m_flWarpChargeStart;
+
+          		// Tremor sutil crescente na arma durante a carga
+          		if ( gpGlobals->curtime >= m_flNextChargeShake )
+          		{
+          			m_flNextChargeShake = gpGlobals->curtime + 0.08f;
+          			float flIntensity = clamp( flElapsed / WARP_CHARGE_TIME, 0.1f, 1.0f ) * 0.45f;
+          			pPlayer->ViewPunch( QAngle(
+          				random->RandomFloat( -flIntensity, flIntensity ),
+          				random->RandomFloat( -flIntensity, flIntensity ),
+          				0.0f
+          			) );
+          		}
 
           		if ( flElapsed < WARP_PHASE1_TIME )
           		{
           			float p1 = clamp( flElapsed / WARP_PHASE1_TIME, 0.0f, 1.0f );
           			if ( m_hWarpBlackSprite.Get() )
-          				static_cast<CSprite*>( m_hWarpBlackSprite.Get() )->SetScale( 0.06f + p1 * 0.55f );
+          			{
+          				CSprite *pBlack = static_cast<CSprite*>( m_hWarpBlackSprite.Get() );
+          				pBlack->SetAbsOrigin( vecMuzzle );
+          				pBlack->SetScale( 0.04f + p1 * 0.34f );
+          			}
           			if ( m_hWarpPinchSprite.Get() )
-          				static_cast<CSprite*>( m_hWarpPinchSprite.Get() )->SetScale( 1.35f - p1 * 1.15f );
+          			{
+          				CSprite *pPinch = static_cast<CSprite*>( m_hWarpPinchSprite.Get() );
+          				pPinch->SetAbsOrigin( vecMuzzle );
+          				pPinch->SetScale( 0.36f - p1 * 0.30f );
+          			}
           		}
           		else
           		{
@@ -361,56 +428,81 @@ jobs:
           					m_hWarpBlackSprite = NULL;
           				}
 
-          				CBaseViewModel *pVM = pPlayer->GetViewModel();
-          				if ( pVM )
+          				// Halo azul-royal profundo estilo Strider
+          				CSprite *pHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle, false );
+          				if ( pHalo )
           				{
-          					int iAtt = pVM->LookupAttachment( "muzzle" );
-
-          					// Halo azul profundo gigante estilo Strider
-          					CSprite *pHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, GetAbsOrigin(), false );
-          					if ( pHalo )
-          					{
-          						pHalo->SetTransparency( kRenderTransAdd, 30, 80, 255, 255, kRenderFxNoDissipation );
-          						pHalo->SetAttachment( pVM, iAtt );
-          						pHalo->SetScale( 0.35f );
-          						m_hWarpHaloSprite = pHalo;
-          					}
-
-          					// Nucleo branco brilhante no centro
-          					CSprite *pCore = CSprite::SpriteCreate( WARP_GLOW_MAT, GetAbsOrigin(), false );
-          					if ( pCore )
-          					{
-          						pCore->SetTransparency( kRenderTransAdd, 255, 255, 255, 255, kRenderFxNoDissipation );
-          						pCore->SetAttachment( pVM, iAtt );
-          						pCore->SetScale( 0.10f );
-          						m_hWarpCoreSprite = pCore;
-          					}
+          					pHalo->SetMoveType( MOVETYPE_NONE );
+          					pHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pHalo->SetTransparency( kRenderTransAdd, 22, 65, 255, 255, kRenderFxNoDissipation );
+          					pHalo->SetScale( 0.22f );
+          					m_hWarpHaloSprite = pHalo;
           				}
 
-          				// Raio guia azul-claro travando no alvo antes do estouro
+          				// Nucleo branco cegante no centro
+          				CSprite *pCore = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle, false );
+          				if ( pCore )
+          				{
+          					pCore->SetMoveType( MOVETYPE_NONE );
+          					pCore->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pCore->SetTransparency( kRenderTransAdd, 255, 255, 255, 255, kRenderFxNoDissipation );
+          					pCore->SetScale( 0.06f );
+          					m_hWarpCoreSprite = pCore;
+          				}
+
+          				// Flare nativo do canhao do Strider
+          				CSprite *pFlare = CSprite::SpriteCreate( WARP_MUZZLE_MAT, vecMuzzle, false );
+          				if ( pFlare )
+          				{
+          					pFlare->SetMoveType( MOVETYPE_NONE );
+          					pFlare->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pFlare->SetTransparency( kRenderTransAdd, 120, 180, 255, 255, kRenderFxNoDissipation );
+          					pFlare->SetScale( 0.08f );
+          					m_hWarpChargeSprite = pFlare;
+          				}
+
+          				// Raio guia fino e perfeitamente reto travando no alvo
           				Vector vecSrc = pPlayer->Weapon_ShootPosition();
           				Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
           				trace_t tr;
           				UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
 
-          				CBeam *pGuide = CBeam::BeamCreate( WARP_BEAM_MID, 2.5f );
+          				CBeam *pGuide = CBeam::BeamCreate( WARP_BEAM_CORE, 1.1f );
           				if ( pGuide )
           				{
-          					pGuide->PointsInit( GetWarpMuzzlePos( pPlayer ), tr.endpos );
-          					pGuide->SetColor( 120, 210, 255 );
-          					pGuide->SetBrightness( 235 );
-          					pGuide->SetNoise( 0.6f );
-          					pGuide->SetEndWidth( 2.5f );
+          					pGuide->PointsInit( vecMuzzle, tr.endpos );
+          					pGuide->SetColor( 135, 210, 255 );
+          					pGuide->SetBrightness( 245 );
+          					pGuide->SetNoise( 0.0f );
+          					pGuide->SetEndWidth( 1.2f );
           					m_hWarpGuideBeam = pGuide;
           				}
           			}
 
           			if ( m_hWarpHaloSprite.Get() )
-          				static_cast<CSprite*>( m_hWarpHaloSprite.Get() )->SetScale( 0.35f + p2 * 0.90f );
+          			{
+          				CSprite *pHalo = static_cast<CSprite*>( m_hWarpHaloSprite.Get() );
+          				pHalo->SetAbsOrigin( vecMuzzle );
+          				pHalo->SetScale( 0.22f + p2 * 0.65f );
+          			}
           			if ( m_hWarpCoreSprite.Get() )
-          				static_cast<CSprite*>( m_hWarpCoreSprite.Get() )->SetScale( 0.10f + p2 * 0.35f );
+          			{
+          				CSprite *pCore = static_cast<CSprite*>( m_hWarpCoreSprite.Get() );
+          				pCore->SetAbsOrigin( vecMuzzle );
+          				pCore->SetScale( 0.06f + p2 * 0.24f );
+          			}
+          			if ( m_hWarpChargeSprite.Get() )
+          			{
+          				CSprite *pFlare = static_cast<CSprite*>( m_hWarpChargeSprite.Get() );
+          				pFlare->SetAbsOrigin( vecMuzzle );
+          				pFlare->SetScale( 0.08f + p2 * 0.26f );
+          			}
           			if ( m_hWarpPinchSprite.Get() )
-          				static_cast<CSprite*>( m_hWarpPinchSprite.Get() )->SetScale( 0.20f + (1.0f - p2) * 0.15f );
+          			{
+          				CSprite *pPinch = static_cast<CSprite*>( m_hWarpPinchSprite.Get() );
+          				pPinch->SetAbsOrigin( vecMuzzle );
+          				pPinch->SetScale( 0.06f + (1.0f - p2) * 0.06f );
+          			}
 
           			if ( m_hWarpGuideBeam.Get() )
           			{
@@ -420,16 +512,16 @@ jobs:
           				UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
 
           				CBeam *pGuide = static_cast<CBeam*>( m_hWarpGuideBeam.Get() );
-          				pGuide->SetStartPos( GetWarpMuzzlePos( pPlayer ) );
+          				pGuide->SetStartPos( vecMuzzle );
           				pGuide->SetEndPos( tr.endpos );
-          				pGuide->SetWidth( 2.2f + p2 * 2.5f );
-          				pGuide->SetEndWidth( 2.2f + p2 * 2.5f );
+          				pGuide->SetWidth( 1.0f + p2 * 0.9f );
+          				pGuide->SetEndWidth( 1.2f + p2 * 1.2f );
           			}
           		}
           	}
           	else if ( m_flWarpCooldownEnd > 0.0f )
           	{
-          		// Fase 4: brilho azul-branco no cano sumindo suavemente apos o disparo
+          		// Fase 4: brilho azul-branco no cano esfriando suavemente apos o disparo
           		float flRemain = ( m_flWarpCooldownEnd - gpGlobals->curtime ) / WARP_COOLDOWN_TIME;
           		if ( flRemain <= 0.0f )
           		{
@@ -443,14 +535,23 @@ jobs:
           			if ( m_hWarpHaloSprite.Get() )
           			{
           				CSprite *pHalo = static_cast<CSprite*>( m_hWarpHaloSprite.Get() );
-          				pHalo->SetScale( 0.15f + flRemain * 1.20f );
+          				pHalo->SetAbsOrigin( vecMuzzle );
+          				pHalo->SetScale( 0.08f + flRemain * 0.72f );
           				pHalo->SetBrightness( iBright );
           			}
           			if ( m_hWarpCoreSprite.Get() )
           			{
           				CSprite *pCore = static_cast<CSprite*>( m_hWarpCoreSprite.Get() );
-          				pCore->SetScale( 0.05f + flRemain * 0.45f );
+          				pCore->SetAbsOrigin( vecMuzzle );
+          				pCore->SetScale( 0.03f + flRemain * 0.28f );
           				pCore->SetBrightness( iBright );
+          			}
+          			if ( m_hWarpChargeSprite.Get() )
+          			{
+          				CSprite *pFlare = static_cast<CSprite*>( m_hWarpChargeSprite.Get() );
+          				pFlare->SetAbsOrigin( vecMuzzle );
+          				pFlare->SetScale( 0.04f + flRemain * 0.25f );
+          				pFlare->SetBrightness( iBright );
           			}
           		}
           	}
@@ -485,7 +586,6 @@ jobs:
 
           void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
           {
-          	// Remove apenas o vazio, distorcao e raio guia; mantem o brilho azul para resfriamento
           	if ( m_hWarpBlackSprite.Get() ) { UTIL_Remove( m_hWarpBlackSprite.Get() ); m_hWarpBlackSprite = NULL; }
           	if ( m_hWarpPinchSprite.Get() ) { UTIL_Remove( m_hWarpPinchSprite.Get() ); m_hWarpPinchSprite = NULL; }
           	if ( m_hWarpGuideBeam.Get() )   { UTIL_Remove( m_hWarpGuideBeam.Get() );   m_hWarpGuideBeam = NULL; }
@@ -502,91 +602,117 @@ jobs:
           	EmitSound( "npc/strider/fire.wav" );
           	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
           	pPlayer->SetAnimation( PLAYER_ATTACK1 );
-          	pPlayer->ViewPunch( QAngle( -10.0f, random->RandomFloat( -2.0f, 2.0f ), 0.0f ) );
-          	pPlayer->ApplyAbsVelocityImpulse( -vecAiming * 260.0f );
+          	pPlayer->ViewPunch( QAngle( -9.5f, random->RandomFloat( -2.0f, 2.0f ), 0.0f ) );
+          	pPlayer->ApplyAbsVelocityImpulse( -vecAiming * 250.0f );
+
+          	// Clarao breve na tela no momento do estouro
+          	color32 warpFlash = { 170, 210, 255, 65 };
+          	UTIL_ScreenFade( pPlayer, warpFlash, 0.25f, 0.0f, FFADE_IN );
 
           	Vector vecMuzzlePos = GetWarpMuzzlePos( pPlayer );
 
-          	// Camada 1: feixe grosso externo do Strider
-          	CBeam *pOuter = CBeam::BeamCreate( WARP_BEAM_OUTER, 14.0f );
+          	// Camada 1: feixe externo fino no cano e largo no impacto (evita efeito de cone curto)
+          	CBeam *pOuter = CBeam::BeamCreate( WARP_BEAM_OUTER, 4.5f );
           	if ( pOuter )
           	{
           		pOuter->PointsInit( vecMuzzlePos, tr.endpos );
-          		pOuter->SetColor( 90, 170, 255 );
+          		pOuter->SetColor( 95, 175, 255 );
           		pOuter->SetBrightness( 255 );
-          		pOuter->SetNoise( 1.8f );
+          		pOuter->SetNoise( 0.7f );
           		pOuter->SetEndWidth( 14.0f );
-          		pOuter->LiveForTime( 0.65f );
+          		pOuter->LiveForTime( 0.42f );
           	}
 
           	// Camada 2: feixe azul eletrico intermediario
-          	CBeam *pMid = CBeam::BeamCreate( WARP_BEAM_MID, 8.0f );
+          	CBeam *pMid = CBeam::BeamCreate( WARP_BEAM_MID, 2.6f );
           	if ( pMid )
           	{
           		pMid->PointsInit( vecMuzzlePos, tr.endpos );
-          		pMid->SetColor( 70, 150, 255 );
+          		pMid->SetColor( 55, 135, 255 );
           		pMid->SetBrightness( 255 );
-          		pMid->SetNoise( 2.4f );
-          		pMid->SetEndWidth( 8.0f );
-          		pMid->LiveForTime( 0.55f );
+          		pMid->SetNoise( 1.2f );
+          		pMid->SetEndWidth( 8.5f );
+          		pMid->LiveForTime( 0.36f );
           	}
 
           	// Camada 3: nucleo branco puro central
-          	CBeam *pCore = CBeam::BeamCreate( WARP_BEAM_CORE, 3.5f );
+          	CBeam *pCore = CBeam::BeamCreate( WARP_BEAM_CORE, 1.2f );
           	if ( pCore )
           	{
           		pCore->PointsInit( vecMuzzlePos, tr.endpos );
           		pCore->SetColor( 255, 255, 255 );
           		pCore->SetBrightness( 255 );
-          		pCore->SetNoise( 0.4f );
-          		pCore->SetEndWidth( 3.5f );
-          		pCore->LiveForTime( 0.45f );
+          		pCore->SetNoise( 0.1f );
+          		pCore->SetEndWidth( 3.8f );
+          		pCore->LiveForTime( 0.30f );
           	}
 
-          	// Impacto: explosao concussiva, clarao azul e onda de distorcao grande
+          	// Explosao concussiva real do Strider (quando disponivel no motor)
+          #if HAS_NATIVE_CONCUSSIVE_BLAST
+          	CreateConcussiveBlast( tr.endpos, tr.plane.normal, pPlayer, 1.0f );
+          #endif
+
+          	// Onda fisica real para arremessar carros, caixas e detritos
+          	CBaseEntity *pPhysExp = CreateEntityByName( "env_physexplosion" );
+          	if ( pPhysExp )
+          	{
+          		pPhysExp->SetAbsOrigin( tr.endpos + tr.plane.normal * 8.0f );
+          		pPhysExp->KeyValue( "magnitude", "450" );
+          		pPhysExp->KeyValue( "radius", "340" );
+          		pPhysExp->KeyValue( "spawnflags", "1" );
+          		DispatchSpawn( pPhysExp );
+          		pPhysExp->Activate();
+          		pPhysExp->AcceptInput( "Explode", pPlayer, this, variant_t(), 0 );
+          		pPhysExp->SetThink( &CBaseEntity::SUB_Remove );
+          		pPhysExp->SetNextThink( gpGlobals->curtime + 0.5f );
+          	}
+
+          	// Efeitos visuais e marca de queimadura no ponto de impacto
+          	UTIL_DecalTrace( &tr, "Scorch" );
+
           	CEffectData data;
           	data.m_vOrigin = tr.endpos;
           	data.m_vNormal = tr.plane.normal;
           	DispatchEffect( "cball_explode", data );
           	DispatchEffect( "AR2Explosion", data );
 
-          	CSprite *pBulge = CSprite::SpriteCreate( WARP_BULGE_MAT, tr.endpos + tr.plane.normal * 16.0f, false );
+          	CSprite *pBulge = CSprite::SpriteCreate( WARP_BULGE_MAT, tr.endpos + tr.plane.normal * 14.0f, false );
           	if ( pBulge )
           	{
           		pBulge->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
-          		pBulge->SetScale( 0.8f );
-          		pBulge->Expand( 24.0f, 850.0f );
+          		pBulge->SetScale( 0.6f );
+          		pBulge->Expand( 18.0f, 800.0f );
           	}
 
-          	CSprite *pImpactGlow = CSprite::SpriteCreate( WARP_GLOW_MAT, tr.endpos + tr.plane.normal * 12.0f, false );
+          	CSprite *pImpactGlow = CSprite::SpriteCreate( WARP_GLOW_MAT, tr.endpos + tr.plane.normal * 10.0f, false );
           	if ( pImpactGlow )
           	{
-          		pImpactGlow->SetTransparency( kRenderTransAdd, 60, 130, 255, 255, kRenderFxNoDissipation );
-          		pImpactGlow->SetScale( 1.8f );
-          		pImpactGlow->Expand( 10.0f, 700.0f );
+          		pImpactGlow->SetTransparency( kRenderTransAdd, 55, 130, 255, 255, kRenderFxNoDissipation );
+          		pImpactGlow->SetScale( 2.2f );
+          		pImpactGlow->Expand( 12.0f, 750.0f );
           	}
 
-          	// Dano direto altissimo + dano em area com desintegracao (sem auto-dano letal)
+          	// Dano direto altissimo + dano em area com desintegracao (sem auto-dano)
           	if ( tr.m_pEnt && tr.m_pEnt != pPlayer )
           	{
-          		CTakeDamageInfo directDmg( this, pPlayer, 500.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
-          		CalculateExplosiveDamageForce( &directDmg, vecAiming, tr.endpos, 3.5f );
+          		CTakeDamageInfo directDmg( this, pPlayer, 550.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
+          		CalculateExplosiveDamageForce( &directDmg, vecAiming, tr.endpos, 4.0f );
           		tr.m_pEnt->TakeDamage( directDmg );
           	}
 
           	CTakeDamageInfo dmgInfo( this, pPlayer, 320.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
-          	CalculateExplosiveDamageForce( &dmgInfo, vecAiming, tr.endpos, 4.0f );
-          	RadiusDamage( dmgInfo, tr.endpos, 280.0f, CLASS_NONE, pPlayer );
+          	CalculateExplosiveDamageForce( &dmgInfo, vecAiming, tr.endpos, 4.5f );
+          	RadiusDamage( dmgInfo, tr.endpos, 290.0f, CLASS_NONE, pPlayer );
 
-          	UTIL_ScreenShake( tr.endpos, 22.0f, 150.0f, 1.4f, 1200.0f, SHAKE_START );
+          	UTIL_ScreenShake( tr.endpos, 24.0f, 150.0f, 1.4f, 1300.0f, SHAKE_START );
           }
           """)
 
-          txt = txt.rstrip() + "\n\n" + warp_v2_code + "\n"
+          txt = txt.rstrip() + "\n\n" + warp_v3_code + "\n"
 
           with open(cpp_path, "w", encoding="utf-8") as f:
               f.write(txt)
-          print("Warp Cannon V2 aplicado com sucesso!")
+          print("Warp Cannon V3 aplicado com sucesso!")
           PYEOF
 
       - name: Compilar apenas libserver.so (rapido)
@@ -608,9 +734,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/libserver.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so V2
+      - name: Salvar libserver.so V3
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-warp-v2-${{ inputs.arch }}
+          name: hl2-warp-v3-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/libserver.so
