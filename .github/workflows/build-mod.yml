@@ -892,7 +892,7 @@ jobs:
           txt = txt.rstrip() + "\n\n" + warp_toggle_code + "\n"
           with open(cpp_path, "w", encoding="utf-8") as f:
               f.write(txt)
-          print("1/7 weapon_ar2 atualizado (Warp Cannon V8 + bloqueio de escudo).")
+          print("1/7 weapon_ar2 atualizado.")
 
           # =====================================================================
           # 2) INFINITE AMMO 1 & 2 + BLOQUEIO DE TIRO NO ESCUDO
@@ -1003,7 +1003,7 @@ jobs:
               """)
               with open(wep_cpp_path, "w", encoding="utf-8") as f:
                   f.write(wep_cpp)
-          print("2/7 Infinite Ammo 1/2 + bloqueio de disparo no escudo aplicados.")
+          print("2/7 Infinite Ammo 1/2 + bloqueio de tiro aplicados.")
 
           # =====================================================================
           # 3) BATERIAS (DOBRO = 30, LIMITE 200) E LANTERNA/NVG EM hl2_player.cpp
@@ -1023,45 +1023,48 @@ jobs:
                   hl2p_txt = ext_blk + hl2p_txt
 
           if "iMaxSuperArmor = 200" not in hl2p_txt:
-              super_battery_code = textwrap.dedent(r"""
-              	if ( mod_super_combine.GetBool() )
-              	{
-              		const int iMaxSuperArmor = 200;
-              		if ( ( ArmorValue() < iMaxSuperArmor ) && IsSuitEquipped() )
-              		{
-              			int iAddArmor = (int)( 30.0f * powerMultiplier );
-              			if ( iAddArmor < 30 )
-              				iAddArmor = 30;
+              def apply_bat_repl(m):
+                  param = m.group(2)
+                  code = textwrap.dedent(f"""
+                  	if ( mod_super_combine.GetBool() )
+                  	{{
+                  		const int iMaxSuperArmor = 200;
+                  		if ( ( ArmorValue() < iMaxSuperArmor ) && IsSuitEquipped() )
+                  		{{
+                  			int iAddArmor = (int)( 30.0f * {param} );
+                  			if ( iAddArmor < 30 )
+                  				iAddArmor = 30;
 
-              			int iNewArmor = ArmorValue() + iAddArmor;
-              			if ( iNewArmor > iMaxSuperArmor )
-              				iNewArmor = iMaxSuperArmor;
+                  			int iNewArmor = ArmorValue() + iAddArmor;
+                  			if ( iNewArmor > iMaxSuperArmor )
+                  				iNewArmor = iMaxSuperArmor;
 
-              			SetArmorValue( iNewArmor );
+                  			SetArmorValue( iNewArmor );
 
-              			CPASAttenuationFilter filter( this, "ItemBattery.Touch" );
-              			EmitSound( filter, entindex(), "ItemBattery.Touch" );
+                  			CPASAttenuationFilter filter( this, "ItemBattery.Touch" );
+                  			EmitSound( filter, entindex(), "ItemBattery.Touch" );
 
-              			CSingleUserRecipientFilter user( this );
-              			user.MakeReliable();
-              			UserMessageBegin( user, "ItemPickup" );
-              				WRITE_STRING( "item_battery" );
-              			MessageEnd();
+                  			CSingleUserRecipientFilter user( this );
+                  			user.MakeReliable();
+                  			UserMessageBegin( user, "ItemPickup" );
+                  				WRITE_STRING( "item_battery" );
+                  			MessageEnd();
 
-              			return true;
-              		}
-              		return false;
-              	}
-              """)
+                  			return true;
+                  		}}
+                  		return false;
+                  	}}
+                  """)
+                  return m.group(1) + "\n" + code
+
               hl2p_txt, n_bat = re.subn(
-                  r'(bool\s+CHL2_Player::ApplyBattery\s*\([^)]*\)\s*\{)',
-                  r'\1\n' + super_battery_code,
+                  r'(bool\s+CHL2_Player::ApplyBattery\s*\(\s*float\s+(\w+)[^)]*\)\s*\{)',
+                  apply_bat_repl,
                   hl2p_txt,
                   count=1
               )
               print("Patch ApplyBattery em hl2_player.cpp:", n_bat)
 
-          # Interceptar FlashlightTurnOn para usar Visao Noturna quando Super Combine estiver ativo
           if "mod_sc_nvg.SetValue(" not in hl2p_txt:
               nvg_hook = textwrap.dedent(r"""
               	if ( mod_super_combine.GetBool() )
@@ -1084,7 +1087,7 @@ jobs:
 
           with open(hl2p_path, "w", encoding="utf-8") as f:
               f.write(hl2p_txt)
-          print("3/7 Baterias (30 / max 200) e Visao Noturna na lanterna aplicados.")
+          print("3/7 Baterias (30 / max 200) e Visao Noturna aplicados.")
 
           # =====================================================================
           # 4) SUIT CHARGERS (CURA HP + TRAJE ATE 200 IGUAL CIDADELA)
@@ -1108,13 +1111,13 @@ jobs:
                       '( HasSpawnFlags( SF_CITADEL_RECHARGER ) || mod_super_combine.GetBool() )',
                       ch_txt
                   )
-                  # Garantir energia estilo Cidadela (500) ao usar o carregador no Modo Super Combine
-                  ch_txt = re.sub(
-                      r'(void\s+\w+::Use\s*\([^)]*\)\s*\{)',
-                      r'\1\n\tif ( mod_super_combine.GetBool() && m_iJuice > 0 && m_iJuice < 250 ) m_iJuice = 500;\n',
-                      ch_txt,
-                      count=1
-                  )
+                  if "m_iJuice" in ch_txt:
+                      ch_txt = re.sub(
+                          r'(void\s+\w+::Use\s*\([^)]*\)\s*\{)',
+                          r'\1\n\tif ( mod_super_combine.GetBool() && m_iJuice > 0 && m_iJuice < 250 ) m_iJuice = 500;\n',
+                          ch_txt,
+                          count=1
+                      )
                   changed = True
               elif "MAX_NORMAL_BATTERY" in ch_txt and "m_iJuice" in ch_txt:
                   if "extern ConVar mod_super_combine;" not in ch_txt:
@@ -1274,6 +1277,15 @@ jobs:
           #define SC_MAX_SUMMON_ENTS   32
           #define SC_MAX_ATTACKERS     32
           #define SC_MAX_SUMMON_SLOTS  2
+
+          struct CSCNpcMoveHelper : public CAI_BaseNPC
+          {
+          	void SC_ForceGoTo( const Vector &vGoal )
+          	{
+          		m_vecLastPosition = vGoal;
+          		SetSchedule( SCHED_FORCED_GO_RUN );
+          	}
+          };
 
           struct SCSummonEntry_t
           {
@@ -1557,8 +1569,7 @@ jobs:
           			{
           				float flSide = ( iEliteIdx % 2 == 0 ) ? -75.0f : 75.0f;
           				Vector vecGoal = pPlayer->GetAbsOrigin() + ( vecRight * flSide );
-          				pNPC->SetLastPosition( vecGoal );
-          				pNPC->SetSchedule( SCHED_FORCED_GO_RUN );
+          				static_cast<CSCNpcMoveHelper*>( pNPC )->SC_ForceGoTo( vecGoal );
           			}
           			iEliteIdx++;
           		}
@@ -1600,7 +1611,6 @@ jobs:
 
           			if ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 )
           			{
-          				// Strider / Gunship: desintegracao limpa sem deixar destrocos gigantes travando o mapa
           				__DISSOLVE_CALL__
           				pEnt->SetThink( &CBaseEntity::SUB_Remove );
           				pEnt->SetNextThink( gpGlobals->curtime + 0.35f );
@@ -1655,13 +1665,11 @@ jobs:
 
           	g_bSCWasActive = true;
 
-          	// Garantir que a lanterna normal fique desligada no Modo Super Combine
           	if ( pPlayer->FlashlightIsOn() )
           	{
           		pPlayer->FlashlightTurnOff();
           	}
 
-          	// Bloquear tiro de todas as armas enquanto o Escudo Combine estiver ativo
           	if ( mod_sc_shield.GetBool() )
           	{
           		CBaseCombatWeapon *pWep = pPlayer->GetActiveWeapon();
@@ -1869,12 +1877,11 @@ jobs:
 
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/7 Super Combine (Escudo, Invocacoes, Alianca) aplicado em player.cpp.")
+          print("5/7 Super Combine aplicado em player.cpp.")
 
           # =====================================================================
           # 6) HUD AZUL-CIANO E ANIMACAO DE ABAIXAR A ARMA NO ESCUDO (CLIENT)
           # =====================================================================
-          # 6a) Animacao procedural na arma ao ativar o Escudo
           vm_files = [
               "game/shared/baseviewmodel_shared.cpp",
               "game/client/c_baseviewmodel.cpp",
@@ -1887,9 +1894,6 @@ jobs:
                   vmt = f.read()
               m_calc = re.search(r'(void\s+(?:CBaseViewModel|C_BaseViewModel)::CalcViewModelView\s*\([^)]*\)\s*\{)', vmt)
               if m_calc and "s_flSCShieldLerp" not in vmt:
-                  # Detectar nomes dos parametros de origin e angles na assinatura
-                  sig_text = m_calc.group(1)
-                  # Normalmente: ( CBasePlayer *owner, const Vector& eyePosition, const QAngle& eyeAngles )
                   vm_code = textwrap.dedent(r"""
                   #ifdef CLIENT_DLL
                   	{
@@ -1914,7 +1918,6 @@ jobs:
                   	}
                   #endif
                   """)
-                  # Inserir antes do fechamento '}' de CalcViewModelView
                   b_start = vmt.find("{", m_calc.end() - 1)
                   depth = 0
                   idx = b_start
@@ -1930,10 +1933,9 @@ jobs:
                   if vm_patched:
                       with open(vmf, "w", encoding="utf-8") as f:
                           f.write(vmt)
-                      print("6a/7 Animacao do escudo no viewmodel aplicada em:", vmf)
+                      print("6a/7 Animacao do escudo aplicada em:", vmf)
                       break
 
-          # 6b) Troca dinamica de cor do HUD (amarelo -> azul-ciano) quando Super Combine esta ativo
           cyan_helper = textwrap.dedent(r"""
           static bool SC_IsHudCyanActive( void )
           {
@@ -1946,7 +1948,6 @@ jobs:
           {
           	if ( !SC_IsHudCyanActive() )
           		return c;
-          	// Converte tons amarelos/laranja do HUD HL2 para azul-ciano (mantendo alertas vermelhos)
           	if ( c.r() > 120 && c.g() > 85 && c.b() < 120 )
           		return Color( 0, 222, 255, c.a() );
           	return c;
@@ -1960,13 +1961,21 @@ jobs:
                   t = f.read()
               if "SC_IsHudCyanActive" in t:
                   return
+
+              decl_text = t
+              h_file = filepath[:-4] + ".h"
+              if os.path.exists(h_file):
+                  with open(h_file, "r", encoding="utf-8", errors="ignore") as hf:
+                      decl_text += "\n" + hf.read()
+
+              declared_colors = set(re.findall(r'CPanelAnimationVar\s*\(\s*Color\s*,\s*(\w+)', decl_text))
+              active_vars = [v for v in color_vars if v in declared_colors]
+
               if '#include "tier0/memdbgon.h"' in t:
                   t = t.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + cyan_helper, 1)
               else:
                   t = cyan_helper + "\n" + t
 
-              # Filtrar apenas variaveis que realmente existem no arquivo ou header
-              active_vars = [v for v in color_vars if v in t]
               scope_lines = ["struct CSCColorScope {", "\tvgui::Panel *m_pPanel;", "\tColor m_origFg;"]
               for idx, v in enumerate(active_vars):
                   scope_lines.append(f"\tColor *m_pV{idx}, m_origV{idx};")
@@ -2509,7 +2518,7 @@ jobs:
               };
 
               // -------------------------------------------------------------------------
-              // 3) OVERLAY DE VISAO NOTURNA E ESCUDO COMBINE CHARGER (SEM INTERFERIR NO TOQUE)
+              // 3) OVERLAY DE VISAO NOTURNA E ESCUDO COMBINE CHARGER
               // -------------------------------------------------------------------------
               class CSCOverlayPanel : public vgui::Panel
               {
@@ -2550,13 +2559,11 @@ jobs:
               		bool bNvg = SC_GetCvarBool( "mod_sc_nvg" );
               		bool bShield = SC_GetCvarBool( "mod_sc_shield" );
 
-              		// Visao Noturna azul-clara suave e limpa
               		if ( bNvg )
               		{
               			vgui::surface()->DrawSetColor( Color( 48, 185, 255, 24 ) );
               			vgui::surface()->DrawFilledRect( 0, 0, sw, sh );
 
-              			// Cantoneiras taticas discretas de NVG
               			int m = clamp( sh / 24, 14, 28 );
               			int len = clamp( sh / 14, 24, 48 );
               			vgui::surface()->DrawSetColor( Color( 110, 235, 255, 115 ) );
@@ -2566,7 +2573,6 @@ jobs:
               			vgui::surface()->DrawFilledRect( sw - m - 3, m, sw - m, m + len );
               		}
 
-              		// Escudo Combine Charger holografico frontal
               		if ( bShield )
               		{
               			EnsureShieldTexture();
@@ -2580,12 +2586,10 @@ jobs:
               			int y0 = (int)( sh * 0.20f );
               			int y1 = (int)( sh * 0.94f );
 
-              			// Campo energetico translucido central (nao cega a mira)
               			int iFillAlpha = 26 + (int)( flWave * 10.0f ) + (int)( flHitPulse * 65.0f );
               			vgui::surface()->DrawSetColor( Color( 0, 190 + (int)( flHitPulse * 65.0f ), 255, clamp( iFillAlpha, 18, 125 ) ) );
               			vgui::surface()->DrawFilledRect( x0, y0, x1, y1 );
 
-              			// Textura nativa de barreira Combine se disponivel
               			if ( m_iShieldTexId != -1 && vgui::surface()->IsTextureIDValid( m_iShieldTexId ) )
               			{
               				vgui::surface()->DrawSetTexture( m_iShieldTexId );
@@ -2593,7 +2597,6 @@ jobs:
               				vgui::surface()->DrawTexturedRect( x0, y0, x1, y1 );
               			}
 
-              			// Scanlines energeticas sutis descendo pela barreira
               			int iScanOffset = (int)( gpGlobals->curtime * 65.0f ) % 28;
               			vgui::surface()->DrawSetColor( Color( 125, 240, 255, 22 + (int)( flHitPulse * 40.0f ) ) );
               			for ( int sy = y0 + iScanOffset; sy < y1; sy += 28 )
@@ -2601,7 +2604,6 @@ jobs:
               				vgui::surface()->DrawFilledRect( x0 + 6, sy, x1 - 6, sy + 2 );
               			}
 
-              			// Borda luminosa energetica do escudo
               			int iEdgeAlpha = 185 + (int)( flHitPulse * 70.0f );
               			vgui::surface()->DrawSetColor( Color( 70, 235, 255, iEdgeAlpha ) );
               			for ( int b = 0; b < 4; b++ )
@@ -2609,7 +2611,6 @@ jobs:
               				vgui::surface()->DrawOutlinedRect( x0 + b, y0 + b, x1 - b, y1 - b );
               			}
 
-              			// Emissor metalico esquerdo (estilo braco do Combine Charger)
               			int emW = clamp( sw / 28, 18, 42 );
               			int emY0 = (int)( sh * 0.42f );
               			int emY1 = (int)( sh * 0.78f );
@@ -2948,7 +2949,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("7/7 Cliente completo aplicado (Mod Menu + Super Combine + 4 botoes).")
+          print("7/7 Cliente completo aplicado.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
