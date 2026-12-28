@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V3
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V4
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -1006,7 +1006,7 @@ jobs:
           print("2/8 Infinite Ammo 1/2 + bloqueio de tiro aplicados.")
 
           # =====================================================================
-          # 3) BATERIAS (DOBRO = 30, LIMITE 200) E LANTERNA/NVG EM hl2_player.cpp
+          # 3) BATERIAS (DOBRO = 30, LIMITE 200), NVG E PRECACHE EM hl2_player.cpp
           # =====================================================================
           hl2p_path = "game/server/hl2/hl2_player.cpp"
           with open(hl2p_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -1085,18 +1085,17 @@ jobs:
               )
               print("Patch FlashlightTurnOn -> NVG:", n_fl)
 
-          # Precache do modelo 3D real do emissor do escudo no jogador
-          if "models/props_combine/combine_lock01.mdl" not in hl2p_txt:
+          if "models/items/combine_rifle_ammo01.mdl" not in hl2p_txt:
               hl2p_txt = re.sub(
                   r'(void\s+CHL2_Player::Precache\s*\([^)]*\)\s*\{)',
-                  r'\1\n\tPrecacheModel( "models/props_combine/combine_lock01.mdl" );\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "effects/blueblacklargebeam.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n',
+                  r'\1\n\tPrecacheModel( "models/items/combine_rifle_ammo01.mdl" );\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "sprites/physbeam.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n',
                   hl2p_txt,
                   count=1
               )
 
           with open(hl2p_path, "w", encoding="utf-8") as f:
               f.write(hl2p_txt)
-          print("3/8 Baterias (30 / max 200), NVG e precache do escudo 3D aplicados.")
+          print("3/8 Baterias (30 / max 200), NVG e precache do nucleo Combine aplicados.")
 
           # =====================================================================
           # 4) SUIT CHARGERS (CURA HP + TRAJE ATE 200 IGUAL CIDADELA)
@@ -1340,7 +1339,6 @@ jobs:
           static bool            g_bSCWasActive = false;
           static bool            g_bSCAllowSummonDissolve = false;
 
-          // Sistema de ordens taticas das tropas (sc_order)
           static bool            g_bSCHasOrder = false;
           static Vector          g_vecSCOrderPos = vec3_origin;
           static EHANDLE         g_hSCOrderTarget = NULL;
@@ -1923,7 +1921,7 @@ jobs:
 
           	bool bOldPrecache = CBaseEntity::IsPrecacheAllowed();
           	CBaseEntity::SetAllowPrecache( true );
-          	CBaseEntity::PrecacheModel( "models/props_combine/combine_lock01.mdl" );
+          	CBaseEntity::PrecacheModel( "models/items/combine_rifle_ammo01.mdl" );
           	CBaseEntity::SetAllowPrecache( bOldPrecache );
 
           	bool bNew = !mod_sc_shield.GetBool();
@@ -1952,7 +1950,6 @@ jobs:
           	CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
           	CBaseEntity::SetAllowPrecache( bOldPrecache );
 
-          	// Toque duplo rapido cancela a posicao marcada e chama tropas de volta para seguir o jogador
           	if ( g_bSCHasOrder && ( gpGlobals->curtime - g_flSCLastOrderTime ) < 0.65f )
           	{
           		g_bSCHasOrder = false;
@@ -1970,7 +1967,6 @@ jobs:
           	trace_t tr;
           	UTIL_TraceLine( vecEye, vecEye + ( vecFwd * 4096.0f ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
 
-          	// Mirar muito perto dos proprios pes tambem chama as tropas de volta
           	if ( g_bSCHasOrder && ( tr.endpos - pPlayer->GetAbsOrigin() ).Length() < 120.0f )
           	{
           		g_bSCHasOrder = false;
@@ -1983,7 +1979,6 @@ jobs:
 
           	g_flSCLastOrderTime = gpGlobals->curtime;
 
-          	// Se mirou diretamente em um inimigo, ordena foco de ataque nesse alvo
           	if ( tr.m_pEnt && tr.m_pEnt->MyNPCPointer() && tr.m_pEnt->IsAlive() && !SC_IsSummonEntity( tr.m_pEnt ) )
           	{
           		CAI_BaseNPC *pTargetNpc = tr.m_pEnt->MyNPCPointer();
@@ -2001,7 +1996,6 @@ jobs:
           		}
           	}
 
-          	// Caso contrario, envia tropas para a posicao marcada no chao
           	Vector vecSpot = tr.endpos + tr.plane.normal * 16.0f;
           	trace_t trFloor;
           	UTIL_TraceLine( vecSpot + Vector( 0, 0, 24.0f ), vecSpot - Vector( 0, 0, 256.0f ), MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trFloor );
@@ -2092,12 +2086,11 @@ jobs:
 
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5b/8 Super Combine + Ordens Taticas + Anti-FF (sem textos) aplicado em player.cpp.")
+          print("5b/8 Super Combine + Ordens + Anti-FF aplicado em player.cpp.")
 
           # =====================================================================
-          # 6) ESCUDO 3D 100% COM RECURSOS NATIVOS DO HL2 (viewrender.cpp) + HUD
+          # 6) ESCUDO 3D V4 (MAIOR, NUCLEO CENTRAL COMBINE E BORDA ELETRICA CONTINUA)
           # =====================================================================
-          # 6a) Animacao procedural de abaixar a arma ao ativar o Escudo
           vm_files = [
               "game/shared/baseviewmodel_shared.cpp",
               "game/client/c_baseviewmodel.cpp",
@@ -2152,7 +2145,6 @@ jobs:
                       print("6a/8 Animacao da arma no escudo aplicada em:", vmf)
                       break
 
-          # Detectar enum de RenderGroup e UpdateVisibility para C_BaseAnimating no client
           rg_enum = "RENDER_GROUP_OPAQUE_ENTITY"
           has_update_vis = False
           for hdr in ("public/iclientrenderable.h", "game/client/c_baseentity.h"):
@@ -2163,9 +2155,7 @@ jobs:
                       rg_enum = "RENDER_GROUP_VIEW_MODEL_OPAQUE"
                   if "UpdateVisibility(" in ht:
                       has_update_vis = True
-          print(f"RenderGroup={rg_enum}, UpdateVisibility={has_update_vis}")
 
-          # 6b) Escudo Combine 3D 100% Nativo (modelo combine_lock01.mdl + comshieldwall2 + blueblacklargebeam + glow01)
           vr_path = "game/client/viewrender.cpp"
           with open(vr_path, "r", encoding="utf-8", errors="ignore") as f:
               vr_txt = f.read()
@@ -2188,10 +2178,10 @@ jobs:
           if "SC_Draw3DCombineShield" not in vr_txt:
               shield_3d_code = textwrap.dedent(r"""
               // =========================================================================
-              // ESCUDO COMBINE 3D 100% COM RECURSOS NATIVOS DO HALF-LIFE 2
-              // (combine_lock01.mdl + comshieldwall2 + blueblacklargebeam + glow01)
+              // ESCUDO COMBINE 3D V4 (100% RECURSOS HL2 + NUCLEO CENTRAL PROPORCIONAL)
+              // (combine_rifle_ammo01.mdl + comshieldwall2 + physbeam/laserbeam + glow01)
               // =========================================================================
-              static CHandle<C_BaseAnimating> g_hSCShieldEmitter;
+              static CHandle<C_BaseAnimating> g_hSCShieldCoreModel;
 
               static void SC_Emit3DQuad( CMeshBuilder &mb,
                   const Vector &p0, float u0, float v0,
@@ -2221,18 +2211,39 @@ jobs:
               	}
               }
 
-              static void SC_GetShieldArc( float uNorm, float &outTopY, float &outBotY, float &outCurveZ )
+              static void SC_Emit3DBeamSegment( CMeshBuilder &mb,
+                  const Vector &vStart, const Vector &vEnd, const Vector &vCamDir,
+                  float flHalfWidth, float u0, float u1,
+                  unsigned char r, unsigned char g, unsigned char b, unsigned char a )
               {
-              	// Silhueta limpa de escudo tatico curvo Combine (sem recortes artificiais no topo)
+              	Vector vDir = vEnd - vStart;
+              	if ( vDir.LengthSqr() < 0.0001f )
+              		return;
+              	Vector vSide = CrossProduct( vDir, vCamDir );
+              	if ( vSide.NormalizeInPlace() < 0.0001f )
+              		vSide = Vector( 0, 0, 1 );
+              	vSide *= flHalfWidth;
+
+              	SC_Emit3DQuad( mb,
+              		vStart - vSide, u0, 0.0f,
+              		vEnd   - vSide, u1, 0.0f,
+              		vEnd   + vSide, u1, 1.0f,
+              		vStart + vSide, u0, 1.0f,
+              		r, g, b, a );
+              }
+
+              static void SC_GetShieldArcV4( float uNorm, float flHeightScale, float &outTopY, float &outBotY, float &outCurveZ )
+              {
+              	// Silhueta tatica Combine curvilinea e maior (chanfrada suavemente nos cantos)
               	float au = fabsf( uNorm );
-              	float flCorner = ( au > 0.78f ) ? ( ( au - 0.78f ) / 0.22f ) : 0.0f;
-              	float flDrop = flCorner * flCorner * 2.1f;
+              	float flCorner = ( au > 0.72f ) ? ( ( au - 0.72f ) / 0.28f ) : 0.0f;
+              	float flDrop = flCorner * flCorner * 3.2f;
 
-              	outTopY = 10.2f - flDrop;
-              	outBotY = -11.4f + flDrop * 0.85f;
+              	outTopY = ( 12.2f - flDrop ) * flHeightScale;
+              	outBotY = ( -13.4f + flDrop * 0.9f ) * flHeightScale;
 
-              	// Curvatura cilindrica 3D natural envolvendo a visao frontal
-              	outCurveZ = -4.2f * ( uNorm * uNorm );
+              	// Curvatura cilindrica 3D natural envolvendo a frente do jogador
+              	outCurveZ = -5.4f * ( uNorm * uNorm );
               }
 
               static Vector SC_ShieldLocalToWorld( const Vector &origin, const Vector &vFwd, const Vector &vRight, const Vector &vUp, float x, float y, float z )
@@ -2262,7 +2273,7 @@ jobs:
 
               	float flDt = clamp( gpGlobals->frametime, 0.001f, 0.05f );
               	float flTarget = bActive ? 1.0f : 0.0f;
-              	s_flDeploy += ( flTarget - s_flDeploy ) * clamp( flDt * 9.0f, 0.0f, 1.0f );
+              	s_flDeploy += ( flTarget - s_flDeploy ) * clamp( flDt * 9.5f, 0.0f, 1.0f );
 
               	if ( s_flDeploy < 0.015f )
               	{
@@ -2279,21 +2290,21 @@ jobs:
               	float dPitch = AngleDiff( viewSetup.angles.x, s_angPrev.x );
               	s_angPrev = viewSetup.angles;
 
-              	s_flSwayX = clamp( s_flSwayX - dYaw * 0.16f, -2.5f, 2.5f );
-              	s_flSwayY = clamp( s_flSwayY + dPitch * 0.14f, -1.8f, 1.8f );
-              	s_flSwayX += ( 0.0f - s_flSwayX ) * clamp( flDt * 8.0f, 0.0f, 1.0f );
-              	s_flSwayY += ( 0.0f - s_flSwayY ) * clamp( flDt * 8.0f, 0.0f, 1.0f );
+              	s_flSwayX = clamp( s_flSwayX - dYaw * 0.14f, -2.2f, 2.2f );
+              	s_flSwayY = clamp( s_flSwayY + dPitch * 0.12f, -1.6f, 1.6f );
+              	s_flSwayX += ( 0.0f - s_flSwayX ) * clamp( flDt * 8.5f, 0.0f, 1.0f );
+              	s_flSwayY += ( 0.0f - s_flSwayY ) * clamp( flDt * 8.5f, 0.0f, 1.0f );
 
-              	// Materiais 100% nativos do Half-Life 2 (nenhum vgui/white)
+              	// Materiais 100% nativos do Half-Life 2 (borda continua sem buracos pretos)
               	IMaterial *pHL2Shield = materials->FindMaterial( "effects/combineshield/comshieldwall2", TEXTURE_GROUP_CLIENT_EFFECTS, false );
               	if ( pHL2Shield && pHL2Shield->IsErrorMaterial() )
               		pHL2Shield = NULL;
 
-              	IMaterial *pHL2Beam = materials->FindMaterial( "effects/blueblacklargebeam", TEXTURE_GROUP_CLIENT_EFFECTS, false );
-              	if ( pHL2Beam && pHL2Beam->IsErrorMaterial() )
-              		pHL2Beam = materials->FindMaterial( "sprites/laserbeam", TEXTURE_GROUP_CLIENT_EFFECTS, false );
-              	if ( pHL2Beam && pHL2Beam->IsErrorMaterial() )
-              		pHL2Beam = NULL;
+              	IMaterial *pHL2Border = materials->FindMaterial( "sprites/physbeam", TEXTURE_GROUP_CLIENT_EFFECTS, false );
+              	if ( pHL2Border && pHL2Border->IsErrorMaterial() )
+              		pHL2Border = materials->FindMaterial( "sprites/laserbeam", TEXTURE_GROUP_CLIENT_EFFECTS, false );
+              	if ( pHL2Border && pHL2Border->IsErrorMaterial() )
+              		pHL2Border = NULL;
 
               	IMaterial *pHL2Glow = materials->FindMaterial( "sprites/glow01", TEXTURE_GROUP_CLIENT_EFFECTS, false );
               	if ( pHL2Glow && pHL2Glow->IsErrorMaterial() )
@@ -2302,43 +2313,46 @@ jobs:
               	float flHitTime = s_pHit ? s_pHit->GetFloat() : -10.0f;
               	float flHitAge = gpGlobals->curtime - flHitTime;
               	float flHitPulse = ( flHitAge >= 0.0f && flHitAge < 0.28f ) ? ( 1.0f - ( flHitAge / 0.28f ) ) : 0.0f;
-              	float flBob = sinf( gpGlobals->curtime * 2.2f ) * 0.30f;
+              	float flBob = sinf( gpGlobals->curtime * 2.2f ) * 0.28f;
               	float flSmooth = s_flDeploy * s_flDeploy * ( 3.0f - 2.0f * s_flDeploy );
 
               	Vector camFwd, camRight, camUp;
               	AngleVectors( viewSetup.angles, &camFwd, &camRight, &camUp );
 
-              	// Angulo 3D ergonomico (projetado a partir do braco esquerdo em diagonal suave)
+              	// Centralizado com inclinacao tatica sutil e recuo no impacto
               	QAngle shAng = viewSetup.angles;
-              	shAng.y += 14.0f - ( 1.0f - flSmooth ) * 26.0f + s_flSwayX * 1.5f;
-              	shAng.x += 4.5f + ( 1.0f - flSmooth ) * 18.0f + s_flSwayY * 1.3f - flHitPulse * 4.0f;
-              	shAng.z += -3.5f + s_flSwayX * 0.9f;
+              	shAng.y += s_flSwayX * 1.3f;
+              	shAng.x += 3.0f + ( 1.0f - flSmooth ) * 22.0f + s_flSwayY * 1.1f - flHitPulse * 3.8f;
+              	shAng.z += s_flSwayX * 0.7f;
 
               	Vector shFwd, shRight, shUp;
               	AngleVectors( shAng, &shFwd, &shRight, &shUp );
 
-              	// Posicionado a 35 unidades (tamanho natural exato do modelo 3D combine_lock01.mdl)
+              	// Distancia 28.5 unidades: escudo maior (~55% largura, ~62% altura), sem fechar a tela toda
               	Vector shCenter = viewSetup.origin
-              		+ camFwd   * ( 35.0f - flHitPulse * 2.6f )
-              		+ camRight * ( -1.8f - ( 1.0f - flSmooth ) * 12.0f + s_flSwayX * 0.70f )
-              		+ camUp    * ( -4.2f - ( 1.0f - flSmooth ) * 10.5f + flBob + s_flSwayY * 0.55f );
+              		+ camFwd   * ( 28.5f - flHitPulse * 2.4f )
+              		+ camRight * ( s_flSwayX * 0.55f )
+              		+ camUp    * ( -2.2f - ( 1.0f - flSmooth ) * 12.5f + flBob + s_flSwayY * 0.45f );
 
-              	const int kSegs = 10;
-              	const float flHalfW = 14.8f * ( 0.20f + 0.80f * flSmooth );
-              	const float flShiftLeft = -14.8f * ( 1.0f - flSmooth ) * 0.65f;
+              	const int kSegs = 12;
+              	const float flHalfW = 21.5f * ( 0.16f + 0.84f * flSmooth );
+              	const float flHeightScale = 0.20f + 0.80f * flSmooth;
 
-              	// Luz dinamica ciano nativa do HL2 iluminando o emissor 3D e o cenario proximo
+              	// Posicao do nucleo Combine central (levemente abaixo da mira para nao atrapalhar)
+              	Vector vecCoreWorld = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, 0.0f, -4.8f * flHeightScale, -0.3f );
+
+              	// Luz dinamica ciano iluminando o nucleo 3D e o ambiente proximo
               	if ( effects )
               	{
               		dlight_t *dl = effects->CL_AllocDlight( 5456690 );
               		if ( dl )
               		{
-              			dl->origin = viewSetup.origin + camFwd * 24.0f - camRight * 6.0f - camUp * 3.0f;
-              			dl->color.r = (byte)( 35 + flHitPulse * 140.0f );
-              			dl->color.g = 215;
+              			dl->origin = viewSetup.origin + camFwd * 20.0f - camUp * 4.5f;
+              			dl->color.r = (byte)( 40 + flHitPulse * 145.0f );
+              			dl->color.g = 220;
               			dl->color.b = 255;
               			dl->color.exponent = 1;
-              			dl->radius = 105.0f + flHitPulse * 75.0f;
+              			dl->radius = 125.0f + flHitPulse * 80.0f;
               			dl->die = gpGlobals->curtime + 0.08f;
               			dl->decay = 0.0f;
               		}
@@ -2348,44 +2362,43 @@ jobs:
               	pRenderContext->DepthRange( 0.0f, 0.1f );
 
               	// -----------------------------------------------------------------
-              	// PASSO 1: MODELO 3D REAL DO HL2 (models/props_combine/combine_lock01.mdl)
+              	// PASSO 1: NUCLEO CENTRAL 3D REAL DO HL2 (combine_rifle_ammo01.mdl)
+              	// Compacto, proporcional e com visual futurista Combine no centro do escudo
               	// -----------------------------------------------------------------
-              	C_BaseAnimating *pEmit = g_hSCShieldEmitter.Get();
-              	if ( !pEmit )
+              	C_BaseAnimating *pCoreModel = g_hSCShieldCoreModel.Get();
+              	if ( !pCoreModel )
               	{
-              		pEmit = new C_BaseAnimating;
-              		if ( pEmit && pEmit->InitializeAsClientEntity( "models/props_combine/combine_lock01.mdl", __SC_RENDER_GROUP__ ) )
+              		pCoreModel = new C_BaseAnimating;
+              		if ( pCoreModel && pCoreModel->InitializeAsClientEntity( "models/items/combine_rifle_ammo01.mdl", __SC_RENDER_GROUP__ ) )
               		{
-              			pEmit->AddEffects( EF_NODRAW );
-              			g_hSCShieldEmitter = pEmit;
+              			pCoreModel->AddEffects( EF_NODRAW );
+              			g_hSCShieldCoreModel = pCoreModel;
               		}
-              		else if ( pEmit )
+              		else if ( pCoreModel )
               		{
-              			pEmit->Release();
-              			pEmit = NULL;
+              			pCoreModel->Release();
+              			pCoreModel = NULL;
               		}
               	}
 
-              	float emTop, emBot, emZ;
-              	SC_GetShieldArc( -1.0f, emTop, emBot, emZ );
-              	float xLeftEdge = -flHalfW + flShiftLeft;
-              	Vector vecEmitterPos = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xLeftEdge - 1.2f, -1.2f, emZ - 1.0f );
-
-              	if ( pEmit && pEmit->GetModel() )
+              	if ( pCoreModel && pCoreModel->GetModel() )
               	{
-              		QAngle angEmit = shAng;
-              		angEmit.y -= 78.0f;
-              		angEmit.z += 6.0f;
+              		// Rotacao sutil contínua no nucleo energetico Combine
+              		QAngle angCore = shAng;
+              		angCore.y += 180.0f + fmodf( gpGlobals->curtime * 32.0f, 360.0f );
 
-              		pEmit->SetAbsOrigin( vecEmitterPos );
-              		pEmit->SetAbsAngles( angEmit );
-              		pEmit->SetLocalOrigin( vecEmitterPos );
-              		pEmit->SetLocalAngles( angEmit );
-              		pEmit->InvalidateBoneCache();
-              		pEmit->RemoveEffects( EF_NODRAW );
+              		// Desloca meio comprimento para baixo para centralizar o modelo na altura do nucleo
+              		Vector vecModelPos = vecCoreWorld - ( shUp * 2.8f );
+
+              		pCoreModel->SetAbsOrigin( vecModelPos );
+              		pCoreModel->SetAbsAngles( angCore );
+              		pCoreModel->SetLocalOrigin( vecModelPos );
+              		pCoreModel->SetLocalAngles( angCore );
+              		pCoreModel->InvalidateBoneCache();
+              		pCoreModel->RemoveEffects( EF_NODRAW );
               		__SC_UPDATE_VIS__
-              		pEmit->DrawModel( STUDIO_RENDER );
-              		pEmit->AddEffects( EF_NODRAW );
+              		pCoreModel->DrawModel( STUDIO_RENDER );
+              		pCoreModel->AddEffects( EF_NODRAW );
               	}
 
               	pRenderContext->MatrixMode( MATERIAL_MODEL );
@@ -2397,12 +2410,12 @@ jobs:
               	// -----------------------------------------------------------------
               	if ( pHL2Shield )
               	{
-              		float flScrollU = fmodf( gpGlobals->curtime * 0.24f, 1.0f );
+              		float flScrollU = fmodf( gpGlobals->curtime * 0.22f, 1.0f );
               		float flScrollV = fmodf( gpGlobals->curtime * 0.14f, 1.0f );
-              		float flWave = 0.72f + 0.12f * sinf( gpGlobals->curtime * 4.0f ) + flHitPulse * 0.28f;
+              		float flWave = 0.80f + 0.10f * sinf( gpGlobals->curtime * 4.0f ) + flHitPulse * 0.20f;
 
               		// Camada principal com shader oficial da barreira Combine
-              		pHL2Shield->ColorModulate( 0.45f + flHitPulse * 0.55f, 0.90f + flHitPulse * 0.10f, 1.0f );
+              		pHL2Shield->ColorModulate( 0.42f + flHitPulse * 0.58f, 0.90f + flHitPulse * 0.10f, 1.0f );
               		pHL2Shield->AlphaModulate( clamp( flWave * flSmooth, 0.0f, 1.0f ) );
 
               		pRenderContext->Bind( pHL2Shield );
@@ -2416,11 +2429,11 @@ jobs:
               			float u0 = -1.0f + 2.0f * f0;
               			float u1 = -1.0f + 2.0f * f1;
               			float t0, b0, z0, t1, b1, z1;
-              			SC_GetShieldArc( u0, t0, b0, z0 );
-              			SC_GetShieldArc( u1, t1, b1, z1 );
+              			SC_GetShieldArcV4( u0, flHeightScale, t0, b0, z0 );
+              			SC_GetShieldArcV4( u1, flHeightScale, t1, b1, z1 );
 
-              			float x0 = u0 * flHalfW + flShiftLeft;
-              			float x1 = u1 * flHalfW + flShiftLeft;
+              			float x0 = u0 * flHalfW;
+              			float x1 = u1 * flHalfW;
 
               			Vector pTL = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, t0, z0 );
               			Vector pTR = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, t1, z1 );
@@ -2428,17 +2441,17 @@ jobs:
               			Vector pBL = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, b0, z0 );
 
               			SC_Emit3DQuad( mb,
-              				pTL, f0 * 1.4f + flScrollU, flScrollV,
-              				pTR, f1 * 1.4f + flScrollU, flScrollV,
-              				pBR, f1 * 1.4f + flScrollU, 1.2f + flScrollV,
-              				pBL, f0 * 1.4f + flScrollU, 1.2f + flScrollV,
-              				130, 232, 255, (unsigned char)clamp( (int)( 225.0f * flSmooth ), 0, 255 ) );
+              				pTL, f0 * 1.6f + flScrollU, flScrollV,
+              				pTR, f1 * 1.6f + flScrollU, flScrollV,
+              				pBR, f1 * 1.6f + flScrollU, 1.25f + flScrollV,
+              				pBL, f0 * 1.6f + flScrollU, 1.25f + flScrollV,
+              				130, 232, 255, (unsigned char)clamp( (int)( 240.0f * flSmooth ), 0, 255 ) );
               		}
               		mb.End();
               		pMesh->Draw();
 
-              		// Segunda camada sutil com scroll invertido para dar profundidade holografica real
-              		pHL2Shield->AlphaModulate( clamp( ( 0.34f + flHitPulse * 0.35f ) * flSmooth, 0.0f, 1.0f ) );
+              		// Segunda camada sutil com scroll invertido para dar profundidade 3D
+              		pHL2Shield->AlphaModulate( clamp( ( 0.40f + flHitPulse * 0.35f ) * flSmooth, 0.0f, 1.0f ) );
               		IMesh *pMesh2 = pRenderContext->GetDynamicMesh( true );
               		CMeshBuilder mb2;
               		mb2.Begin( pMesh2, MATERIAL_TRIANGLES, kSegs * 4 );
@@ -2449,23 +2462,23 @@ jobs:
               			float u0 = -1.0f + 2.0f * f0;
               			float u1 = -1.0f + 2.0f * f1;
               			float t0, b0, z0, t1, b1, z1;
-              			SC_GetShieldArc( u0, t0, b0, z0 );
-              			SC_GetShieldArc( u1, t1, b1, z1 );
+              			SC_GetShieldArcV4( u0, flHeightScale, t0, b0, z0 );
+              			SC_GetShieldArcV4( u1, flHeightScale, t1, b1, z1 );
 
-              			float x0 = u0 * flHalfW + flShiftLeft;
-              			float x1 = u1 * flHalfW + flShiftLeft;
+              			float x0 = u0 * flHalfW;
+              			float x1 = u1 * flHalfW;
 
-              			Vector pTL = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, t0, z0 + 0.55f );
-              			Vector pTR = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, t1, z1 + 0.55f );
-              			Vector pBR = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, b1, z1 + 0.55f );
-              			Vector pBL = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, b0, z0 + 0.55f );
+              			Vector pTL = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, t0, z0 + 0.65f );
+              			Vector pTR = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, t1, z1 + 0.65f );
+              			Vector pBR = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, b1, z1 + 0.65f );
+              			Vector pBL = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, b0, z0 + 0.65f );
 
               			SC_Emit3DQuad( mb2,
-              				pTL, f0 * 1.1f - flScrollU * 0.8f, 1.0f - flScrollV,
-              				pTR, f1 * 1.1f - flScrollU * 0.8f, 1.0f - flScrollV,
-              				pBR, f1 * 1.1f - flScrollU * 0.8f, 2.0f - flScrollV,
-              				pBL, f0 * 1.1f - flScrollU * 0.8f, 2.0f - flScrollV,
-              				90, 215, 255, (unsigned char)clamp( (int)( 145.0f * flSmooth ), 0, 255 ) );
+              				pTL, f0 * 1.2f - flScrollU * 0.8f, 1.0f - flScrollV,
+              				pTR, f1 * 1.2f - flScrollU * 0.8f, 1.0f - flScrollV,
+              				pBR, f1 * 1.2f - flScrollU * 0.8f, 2.0f - flScrollV,
+              				pBL, f0 * 1.2f - flScrollU * 0.8f, 2.0f - flScrollV,
+              				95, 218, 255, (unsigned char)clamp( (int)( 165.0f * flSmooth ), 0, 255 ) );
               		}
               		mb2.End();
               		pMesh2->Draw();
@@ -2475,21 +2488,22 @@ jobs:
               	}
 
               	// -----------------------------------------------------------------
-              	// PASSO 3: CONTENCAO ENERGETICA NAS BORDAS (effects/blueblacklargebeam)
+              	// PASSO 3: MOLDURA ELETRICA CONTINUA + 4 FEIXES DO NUCLEO CENTRAL
+              	// (sprites/physbeam — energia continua sem falhas pretas)
               	// -----------------------------------------------------------------
-              	if ( pHL2Beam )
+              	if ( pHL2Border )
               	{
-              		pRenderContext->Bind( pHL2Beam );
+              		pRenderContext->Bind( pHL2Border );
               		IMesh *pBeamMesh = pRenderContext->GetDynamicMesh( true );
               		CMeshBuilder mb;
-              		mb.Begin( pBeamMesh, MATERIAL_TRIANGLES, ( kSegs * 2 + 2 ) * 4 );
+              		mb.Begin( pBeamMesh, MATERIAL_TRIANGLES, ( kSegs * 2 + 6 ) * 4 );
 
-              		unsigned char rB = (unsigned char)clamp( (int)( 55 + flHitPulse * 185.0f ), 0, 255 );
+              		unsigned char rB = (unsigned char)clamp( (int)( 55 + flHitPulse * 195.0f ), 0, 255 );
               		unsigned char gB = 225;
               		unsigned char bB = 255;
-              		unsigned char aB = (unsigned char)clamp( (int)( ( 195.0f + flHitPulse * 60.0f ) * flSmooth ), 0, 255 );
-              		float flEdgeW = 0.72f;
-              		float flBScroll = fmodf( gpGlobals->curtime * 0.65f, 1.0f );
+              		unsigned char aB = (unsigned char)clamp( (int)( ( 210.0f + flHitPulse * 45.0f ) * flSmooth ), 0, 255 );
+              		float flEdgeW = 0.58f;
+              		float flBScroll = fmodf( gpGlobals->curtime * 0.75f, 1.0f );
 
               		for ( int i = 0; i < kSegs; i++ )
               		{
@@ -2498,70 +2512,66 @@ jobs:
               			float u0 = -1.0f + 2.0f * f0;
               			float u1 = -1.0f + 2.0f * f1;
               			float t0, b0, z0, t1, b1, z1;
-              			SC_GetShieldArc( u0, t0, b0, z0 );
-              			SC_GetShieldArc( u1, t1, b1, z1 );
+              			SC_GetShieldArcV4( u0, flHeightScale, t0, b0, z0 );
+              			SC_GetShieldArcV4( u1, flHeightScale, t1, b1, z1 );
 
-              			float x0 = u0 * flHalfW + flShiftLeft;
-              			float x1 = u1 * flHalfW + flShiftLeft;
+              			float x0 = u0 * flHalfW;
+              			float x1 = u1 * flHalfW;
 
-              			// Feixe de contencao superior (suave, sem borda dura)
-              			SC_Emit3DQuad( mb,
-              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, t0 + flEdgeW, z0 - 0.1f ), f0 + flBScroll, 0.0f,
-              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, t1 + flEdgeW, z1 - 0.1f ), f1 + flBScroll, 0.0f,
-              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, t1 - flEdgeW, z1 - 0.1f ), f1 + flBScroll, 1.0f,
-              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, t0 - flEdgeW, z0 - 0.1f ), f0 + flBScroll, 1.0f,
-              				rB, gB, bB, aB );
+              			// Borda superior continua
+              			SC_Emit3DBeamSegment( mb,
+              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, t0, z0 - 0.1f ),
+              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, t1, z1 - 0.1f ),
+              				camFwd, flEdgeW, f0 * 2.0f + flBScroll, f1 * 2.0f + flBScroll, rB, gB, bB, aB );
 
-              			// Feixe de contencao inferior
-              			SC_Emit3DQuad( mb,
-              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, b0 + flEdgeW, z0 - 0.1f ), f0 - flBScroll, 0.0f,
-              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, b1 + flEdgeW, z1 - 0.1f ), f1 - flBScroll, 0.0f,
-              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, b1 - flEdgeW, z1 - 0.1f ), f1 - flBScroll, 1.0f,
-              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, b0 - flEdgeW, z0 - 0.1f ), f0 - flBScroll, 1.0f,
-              				rB, gB, bB, aB );
+              			// Borda inferior continua
+              			SC_Emit3DBeamSegment( mb,
+              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, b0, z0 - 0.1f ),
+              				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, b1, z1 - 0.1f ),
+              				camFwd, flEdgeW, f0 * 2.0f - flBScroll, f1 * 2.0f - flBScroll, rB, gB, bB, aB );
               		}
 
-              		// Feixe vertical direito
-              		float rt, rb, rz;
-              		SC_GetShieldArc( 1.0f, rt, rb, rz );
-              		float xr = flHalfW + flShiftLeft;
-              		SC_Emit3DQuad( mb,
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xr - flEdgeW, rt, rz - 0.1f ), flBScroll, 0.0f,
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xr + flEdgeW, rt, rz - 0.1f ), flBScroll, 1.0f,
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xr + flEdgeW, rb, rz - 0.1f ), 1.0f + flBScroll, 1.0f,
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xr - flEdgeW, rb, rz - 0.1f ), 1.0f + flBScroll, 0.0f,
-              			rB, gB, bB, aB );
+              		// Bordas verticais esquerda e direita
+              		float et, eb, ez;
+              		SC_GetShieldArcV4( 1.0f, flHeightScale, et, eb, ez );
+              		Vector vLT = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, -flHalfW, et, ez - 0.1f );
+              		Vector vLB = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, -flHalfW, eb, ez - 0.1f );
+              		Vector vRT = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp,  flHalfW, et, ez - 0.1f );
+              		Vector vRB = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp,  flHalfW, eb, ez - 0.1f );
 
-              		// Feixe vertical esquerdo (saida direta do emissor combine_lock01.mdl)
-              		SC_Emit3DQuad( mb,
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xLeftEdge - flEdgeW, emTop, emZ - 0.1f ), flBScroll, 0.0f,
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xLeftEdge + flEdgeW, emTop, emZ - 0.1f ), flBScroll, 1.0f,
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xLeftEdge + flEdgeW, emBot, emZ - 0.1f ), 1.0f + flBScroll, 1.0f,
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xLeftEdge - flEdgeW, emBot, emZ - 0.1f ), 1.0f + flBScroll, 0.0f,
-              			120, 242, 255, aB );
+              		SC_Emit3DBeamSegment( mb, vLT, vLB, camFwd, flEdgeW, flBScroll, 1.5f + flBScroll, rB, gB, bB, aB );
+              		SC_Emit3DBeamSegment( mb, vRT, vRB, camFwd, flEdgeW, flBScroll, 1.5f + flBScroll, rB, gB, bB, aB );
+
+              		// 4 feixes sutis saindo do nucleo Combine central projetando o campo ate os cantos
+              		unsigned char aRay = (unsigned char)clamp( (int)( ( 95.0f + flHitPulse * 145.0f ) * flSmooth ), 0, 240 );
+              		float flRayW = 0.34f + flHitPulse * 0.22f;
+              		SC_Emit3DBeamSegment( mb, vecCoreWorld, vLT, camFwd, flRayW, flBScroll, 1.2f + flBScroll, 90, 235, 255, aRay );
+              		SC_Emit3DBeamSegment( mb, vecCoreWorld, vLB, camFwd, flRayW, flBScroll, 1.2f + flBScroll, 90, 235, 255, aRay );
+              		SC_Emit3DBeamSegment( mb, vecCoreWorld, vRT, camFwd, flRayW, flBScroll, 1.2f + flBScroll, 90, 235, 255, aRay );
+              		SC_Emit3DBeamSegment( mb, vecCoreWorld, vRB, camFwd, flRayW, flBScroll, 1.2f + flBScroll, 90, 235, 255, aRay );
 
               		mb.End();
               		pBeamMesh->Draw();
               	}
 
               	// -----------------------------------------------------------------
-              	// PASSO 4: BRILHO DO NUCLEO DO EMISSOR (sprites/glow01.vmt)
+              	// PASSO 4: BRILHO DO NUCLEO COMBINE CENTRAL (sprites/glow01.vmt)
               	// -----------------------------------------------------------------
               	if ( pHL2Glow )
               	{
-              		float flGlowSz = ( 4.4f + flHitPulse * 3.8f ) * flSmooth;
-              		Vector vecCore = SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, xLeftEdge - 0.2f, -0.5f, emZ - 0.8f );
+              		float flGlowSz = ( 4.6f + 0.5f * sinf( gpGlobals->curtime * 5.0f ) + flHitPulse * 4.5f ) * flSmooth;
+              		Vector vecGlowPos = vecCoreWorld - ( camFwd * 0.4f );
 
               		pRenderContext->Bind( pHL2Glow );
               		IMesh *pGlowMesh = pRenderContext->GetDynamicMesh( true );
               		CMeshBuilder mb;
               		mb.Begin( pGlowMesh, MATERIAL_TRIANGLES, 4 );
               		SC_Emit3DQuad( mb,
-              			vecCore - camRight * flGlowSz + camUp * flGlowSz, 0.0f, 0.0f,
-              			vecCore + camRight * flGlowSz + camUp * flGlowSz, 1.0f, 0.0f,
-              			vecCore + camRight * flGlowSz - camUp * flGlowSz, 1.0f, 1.0f,
-              			vecCore - camRight * flGlowSz - camUp * flGlowSz, 0.0f, 1.0f,
-              			85, 232, 255, (unsigned char)clamp( (int)( ( 185.0f + flHitPulse * 70.0f ) * flSmooth ), 0, 255 ) );
+              			vecGlowPos - camRight * flGlowSz + camUp * flGlowSz, 0.0f, 0.0f,
+              			vecGlowPos + camRight * flGlowSz + camUp * flGlowSz, 1.0f, 0.0f,
+              			vecGlowPos + camRight * flGlowSz - camUp * flGlowSz, 1.0f, 1.0f,
+              			vecGlowPos - camRight * flGlowSz - camUp * flGlowSz, 0.0f, 1.0f,
+              			85, 232, 255, (unsigned char)clamp( (int)( ( 195.0f + flHitPulse * 60.0f ) * flSmooth ), 0, 255 ) );
               		mb.End();
               		pGlowMesh->Draw();
               	}
@@ -2573,7 +2583,7 @@ jobs:
               shield_3d_code = (
                   shield_3d_code
                   .replace("__SC_RENDER_GROUP__", rg_enum)
-                  .replace("__SC_UPDATE_VIS__", "pEmit->UpdateVisibility();" if has_update_vis else "")
+                  .replace("__SC_UPDATE_VIS__", "pCoreModel->UpdateVisibility();" if has_update_vis else "")
               )
 
               m_dvm = re.search(r'(void\s+CViewRender::DrawViewModels\s*\(\s*const\s+CViewSetup\s*&\s*(\w+)[^)]*\)\s*\{)', vr_txt)
@@ -2596,7 +2606,7 @@ jobs:
                       idx += 1
                   with open(vr_path, "w", encoding="utf-8") as f:
                       f.write(vr_txt)
-                  print(f"6b/8 Escudo 3D 100% HL2 nativo aplicado em {vr_path}.")
+                  print(f"6b/8 Escudo 3D V4 (maior + nucleo central) aplicado em {vr_path}.")
 
           # 6c) Troca dinamica de cor do HUD (amarelo -> azul-ciano)
           cyan_helper = textwrap.dedent(r"""
@@ -2690,7 +2700,7 @@ jobs:
           )
 
           # =====================================================================
-          # 7) CLIENTE: MOD MENU + SUPER COMBINE + NOVO BOTAO DE COMANDAR TROPAS
+          # 7) CLIENTE: MOD MENU + SUPER COMBINE + BOTAO DE COMANDAR TROPAS
           # =====================================================================
           found_touch_texs = []
           for tf in glob.glob("**/touch.cpp", recursive=True):
@@ -3513,7 +3523,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("7/8 Cliente completo aplicado (Escudo nativo + botao sc_order).")
+          print("7/8 Cliente V4 completo aplicado.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -3540,9 +3550,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V3)
+      - name: Salvar libserver.so e libclient.so (Super Combine V4)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v3-${{ inputs.arch }}
+          name: hl2-super-combine-v4-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
