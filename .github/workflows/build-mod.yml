@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e corrigir duplicacao do botao no Mod Menu
+      - name: Configurar NDK r19c e aplicar Mod Menu + Modo Super Combine
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -80,22 +80,1972 @@ jobs:
           python3 - << 'PYEOF'
           import glob, os, re, textwrap
 
-          # Detectar uma textura valida ja usada pelos botoes touch do motor
-          touch_tex = "vgui/touch/menu"
+          def remove_func(text, sig_regex):
+              m = re.search(sig_regex, text)
+              if not m:
+                  return text
+              brace_start = text.find("{", m.end() - 1)
+              if brace_start == -1:
+                  return text
+              depth = 0
+              i = brace_start
+              while i < len(text):
+                  if text[i] == "{":
+                      depth += 1
+                  elif text[i] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          return text[:m.start()] + text[i + 1:]
+                  i += 1
+              return text
+
+          # =====================================================================
+          # 1) WARP CANNON V8 (OFF/ON) EM weapon_ar2.h E weapon_ar2.cpp
+          # =====================================================================
+          has_native_concussive = False
+          wscript_txt = ""
+          for ws in glob.glob("game/server/**/wscript", recursive=True):
+              with open(ws, "r", encoding="utf-8", errors="ignore") as f:
+                  wscript_txt += f.read() + "\n"
+          for p in glob.glob("game/server/hl2/*.cpp"):
+              with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                  if "void CreateConcussiveBlast(" in f.read():
+                      fname = os.path.basename(p)
+                      if fname in wscript_txt or fname == "npc_strider.cpp":
+                          has_native_concussive = True
+                          break
+
+          h_path = "game/server/hl2/weapon_ar2.h"
+          with open(h_path, "r", encoding="utf-8", errors="ignore") as f:
+              h_txt = f.read()
+
+          needed_members = [
+              ("m_hWarpChargeSprite",    "\tEHANDLE\t\tm_hWarpChargeSprite;"),
+              ("m_hWarpPinchSprite",     "\tEHANDLE\t\tm_hWarpPinchSprite;"),
+              ("m_hWarpBlackSprite",     "\tEHANDLE\t\tm_hWarpBlackSprite;"),
+              ("m_hWarpBlackAuraSprite", "\tEHANDLE\t\tm_hWarpBlackAuraSprite;"),
+              ("m_hWarpHaloSprite",      "\tEHANDLE\t\tm_hWarpHaloSprite;"),
+              ("m_hWarpMidHaloSprite",   "\tEHANDLE\t\tm_hWarpMidHaloSprite;"),
+              ("m_hWarpCoreSprite",      "\tEHANDLE\t\tm_hWarpCoreSprite;"),
+              ("m_hWarpGuideBeam",       "\tEHANDLE\t\tm_hWarpGuideBeam;"),
+              ("m_hWarpLight",           "\tEHANDLE\t\tm_hWarpLight;"),
+              ("m_flWarpChargeStart",    "\tfloat\t\tm_flWarpChargeStart;"),
+              ("m_flWarpCooldownEnd",    "\tfloat\t\tm_flWarpCooldownEnd;"),
+              ("m_flNextChargeShake",    "\tfloat\t\tm_flNextChargeShake;"),
+              ("m_bWarpShotActive",      "\tbool\t\tm_bWarpShotActive;"),
+              ("m_bWarpDarkStarted",     "\tbool\t\tm_bWarpDarkStarted;"),
+              ("m_bWarpBlueStarted",     "\tbool\t\tm_bWarpBlueStarted;"),
+              ("m_bWarpPhase2Started",   "\tbool\t\tm_bWarpPhase2Started;"),
+              ("StartWarpChargeEffect",  "\tvoid\t\tStartWarpChargeEffect( CBasePlayer *pPlayer );"),
+              ("StopWarpChargeEffect",   "\tvoid\t\tStopWarpChargeEffect( void );"),
+              ("UpdateWarpCannonEffects","\tvoid\t\tUpdateWarpCannonEffects( void );"),
+              ("FireWarpCannon",         "\tvoid\t\tFireWarpCannon( CBasePlayer *pPlayer );"),
+          ]
+          missing_h = [decl for key, decl in needed_members if key not in h_txt]
+          if missing_h:
+              anchor = "m_flWarpChargeStart;" if "m_flWarpChargeStart;" in h_txt else "m_bShotDelayed;"
+              h_txt = h_txt.replace(anchor, anchor + "\n" + "\n".join(missing_h), 1)
+          if "Holster(" not in h_txt:
+              h_txt = h_txt.replace("m_bShotDelayed;", "m_bShotDelayed;\npublic:\n\tvirtual bool\tHolster( CBaseCombatWeapon *pSwitchingTo = NULL );\nprivate:", 1)
+
+          with open(h_path, "w", encoding="utf-8") as f:
+              f.write(h_txt)
+
+          cpp_path = "game/server/hl2/weapon_ar2.cpp"
+          with open(cpp_path, "r", encoding="utf-8", errors="ignore") as f:
+              txt = f.read()
+
+          sprite_inc = "Sprite.h"
+          for p in glob.glob("game/**/[Ss]prite.h", recursive=True):
+              sprite_inc = os.path.basename(p)
+              break
+
+          txt = re.sub(r'#include\s+"[Ss]prite\.h"\s*\n?', '', txt)
+          txt = re.sub(r'extern\s+void\s+CreateConcussiveBlast\s*\([^;]*\)\s*;', '', txt)
+          txt = re.sub(r'#define\s+(?:WARP_|HAS_NATIVE_CONCUSSIVE)[A-Z0-9_]*[^\n]*\n?', '', txt)
+
+          needed_includes = [
+              f'#include "{sprite_inc}"',
+              '#include "beam_shared.h"',
+              '#include "te_effect_dispatch.h"',
+              '#include "shake.h"',
+              '#include "baseviewmodel_shared.h"',
+              '#include "engine/IEngineSound.h"',
+              '#include "takedamageinfo.h"',
+              '#include "gamerules.h"',
+              '#include "prop_combine_ball.h"',
+              '#include "soundent.h"',
+          ]
+          missing_inc = [inc for inc in needed_includes if inc not in txt]
+          if missing_inc:
+              inc_block = "\n".join(missing_inc) + "\n"
+              if '#include "weapon_ar2.h"' in txt:
+                  txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + inc_block, 1)
+              else:
+                  txt = inc_block + txt
+
+          concussive_decl = (
+              "#define HAS_NATIVE_CONCUSSIVE_BLAST 1\n"
+              "extern void CreateConcussiveBlast( const Vector &origin, const Vector &surfaceNormal, CBaseEntity *pOwner, float magnitude );\n"
+              if has_native_concussive
+              else "#define HAS_NATIVE_CONCUSSIVE_BLAST 0\n"
+          )
+
+          warp_defines = textwrap.dedent(r"""
+          ConVar mod_warp_cannon( "mod_warp_cannon", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Ativa o Warp Cannon no tiro secundario da AR2 (0=Orbe normal, 1=Warp Cannon)" );
+          extern ConVar mod_super_combine;
+          extern ConVar mod_sc_shield;
+
+          #define WARP_CHARGE_TIME    1.55f
+          #define WARP_PINCH_END      0.55f
+          #define WARP_DARK_START     0.12f
+          #define WARP_DARK_PEAK      0.72f
+          #define WARP_DARK_END       1.08f
+          #define WARP_BLUE_START     0.95f
+          #define WARP_PHASE2_START   1.05f
+          #define WARP_COOLDOWN_TIME  1.85f
+          #define WARP_LIGHT_FADE     1.10f
+          #define WARP_BEAM_MATERIAL  "effects/blueblacklargebeam.vmt"
+          #define WARP_BEAM_OUTER     "effects/blueblacklargebeam.vmt"
+          #define WARP_BEAM_MID       "sprites/physbeam.vmt"
+          #define WARP_BEAM_CORE      "sprites/laserbeam.vmt"
+          #define WARP_MUZZLE_MAT     "effects/strider_muzzle.vmt"
+          #define WARP_GLOW_MAT       "sprites/glow01.vmt"
+          #define WARP_BLACK_MAT      "sprites/strider_blackball.vmt"
+          #define WARP_BLACK_AURA_MAT "sprites/steam1.vmt"
+          #define WARP_PINCH_MAT      "effects/strider_pinch_dudv.vmt"
+          #define WARP_BULGE_MAT      "effects/strider_bulge_dudv.vmt"
+          """) + concussive_decl
+
+          if "ConVar mod_warp_cannon" not in txt:
+              if '#include "tier0/memdbgon.h"' in txt:
+                  txt = txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + warp_defines, 1)
+              elif '#include "weapon_ar2.h"' in txt:
+                  txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + warp_defines, 1)
+              else:
+                  txt = warp_defines + "\n" + txt
+
+          funcs_to_replace = [
+              r'static\s+void\s+WarpCannonConcussiveBlast\s*\([^)]*\)\s*\{',
+              r'static\s+Vector\s+GetWarpMuzzlePos\s*\([^)]*\)\s*\{',
+              r'void\s+CWeaponAR2::UpdateWarpCannonEffects\s*\([^)]*\)\s*\{',
+              r'void\s+CWeaponAR2::SecondaryAttack\s*\([^)]*\)\s*\{',
+              r'void\s+CWeaponAR2::StartWarpChargeEffect\s*\([^)]*\)\s*\{',
+              r'void\s+CWeaponAR2::StopWarpChargeEffect\s*\([^)]*\)\s*\{',
+              r'bool\s+CWeaponAR2::Holster\s*\([^)]*\)\s*\{',
+              r'void\s+CWeaponAR2::DelayedAttack\s*\([^)]*\)\s*\{',
+              r'void\s+CWeaponAR2::FireWarpCannon\s*\([^)]*\)\s*\{',
+          ]
+          for sig in funcs_to_replace:
+              while True:
+                  new_txt = remove_func(txt, sig)
+                  if new_txt == txt:
+                      break
+                  txt = new_txt
+
+          if "UpdateWarpCannonEffects();" not in txt:
+              txt = re.sub(
+                  r'(void\s+CWeaponAR2::ItemPostFrame\s*\([^)]*\)\s*\{)',
+                  r'\1\n\tUpdateWarpCannonEffects();\n',
+                  txt,
+                  count=1
+              )
+
+          txt = re.sub(r'(?<![a-zA-Z0-9_.:>-])PrecacheSound\s*\(', 'enginesound->PrecacheSound(', txt)
+          precache_add = textwrap.dedent(r"""
+          	PrecacheModel( "effects/blueblacklargebeam.vmt" );
+          	PrecacheModel( "effects/strider_muzzle.vmt" );
+          	PrecacheModel( "effects/strider_pinch_dudv.vmt" );
+          	PrecacheModel( "effects/strider_bulge_dudv.vmt" );
+          	PrecacheModel( "sprites/strider_blackball.vmt" );
+          	PrecacheModel( "sprites/steam1.vmt" );
+          	PrecacheModel( "sprites/physbeam.vmt" );
+          	PrecacheModel( "sprites/laserbeam.vmt" );
+          	PrecacheModel( "sprites/glow01.vmt" );
+          	PrecacheScriptSound( "NPC_Strider.Charge" );
+          	PrecacheScriptSound( "NPC_Strider.Fire" );
+          	enginesound->PrecacheSound( "npc/strider/charging.wav", true );
+          	enginesound->PrecacheSound( "npc/strider/fire.wav", true );
+          """)
+          if "sprites/strider_blackball.vmt" not in txt.split("CWeaponAR2::Precache", 1)[-1][:1800]:
+              txt = re.sub(
+                  r'(void\s+CWeaponAR2::Precache\s*\([^)]*\)\s*\{)',
+                  r'\1' + precache_add,
+                  txt,
+                  count=1
+              )
+
+          warp_toggle_code = textwrap.dedent(r"""
+          static Vector GetWarpMuzzlePos( CBasePlayer *pPlayer )
+          {
+          	Vector vecSrc = pPlayer->Weapon_ShootPosition();
+          	Vector vecForward, vecRight, vecUp;
+          	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
+
+          	Vector vecMuzzle = vecSrc + ( vecForward * 26.0f ) + ( vecRight * 10.2f ) - ( vecUp * 7.0f );
+
+          	trace_t trWall;
+          	UTIL_TraceLine( vecSrc, vecMuzzle, MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trWall );
+          	if ( trWall.fraction < 1.0f )
+          		return trWall.endpos - ( vecForward * 2.5f );
+
+          	return vecMuzzle;
+          }
+
+          void CWeaponAR2::SecondaryAttack( void )
+          {
+          	if ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() )
+          		return;
+
+          	if ( m_bShotDelayed )
+          		return;
+
+          	CBasePlayer *pPlayer = ToBasePlayer( GetOwner() );
+          	if ( !pPlayer )
+          		return;
+
+          	if ( pPlayer->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
+          	{
+          		WeaponSound( EMPTY );
+          		m_flNextSecondaryAttack = gpGlobals->curtime + 0.5f;
+          		return;
+          	}
+
+          	if ( !mod_warp_cannon.GetBool() )
+          	{
+          		m_bWarpShotActive = false;
+          		m_flWarpCooldownEnd = 0.0f;
+          		StopWarpChargeEffect();
+
+          		m_bShotDelayed = true;
+          		m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flDelayedFire = gpGlobals->curtime + 0.5f;
+
+          		SendWeaponAnim( ACT_VM_FIDGET );
+          		WeaponSound( SPECIAL1 );
+          		return;
+          	}
+
+          	m_bWarpShotActive = true;
+          	m_bShotDelayed = true;
+          	m_bWarpDarkStarted = false;
+          	m_bWarpBlueStarted = false;
+          	m_bWarpPhase2Started = false;
+          	m_flWarpCooldownEnd = 0.0f;
+          	m_flWarpChargeStart = gpGlobals->curtime;
+          	m_flNextChargeShake = gpGlobals->curtime + 0.35f;
+          	m_flDelayedFire = gpGlobals->curtime + WARP_CHARGE_TIME;
+          	m_flNextPrimaryAttack = m_flDelayedFire + 0.65f;
+          	m_flNextSecondaryAttack = m_flDelayedFire + 1.90f;
+
+          	SendWeaponAnim( ACT_VM_FIDGET );
+          	EmitSound( "npc/strider/charging.wav" );
+
+          	StartWarpChargeEffect( pPlayer );
+          }
+
+          void CWeaponAR2::StartWarpChargeEffect( CBasePlayer *pPlayer )
+          {
+          	StopWarpChargeEffect();
+
+          	Vector vecForward, vecRight, vecUp;
+          	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
+          	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
+
+          	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, vecMuzzle + ( vecForward * 3.0f ), false );
+          	if ( pPinch )
+          	{
+          		pPinch->SetMoveType( MOVETYPE_NONE );
+          		pPinch->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          		pPinch->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
+          		pPinch->SetScale( 0.075f );
+          		m_hWarpPinchSprite = pPinch;
+          	}
+          }
+
+          void CWeaponAR2::StopWarpChargeEffect( void )
+          {
+          	EHANDLE *handles[] = {
+          		&m_hWarpChargeSprite,
+          		&m_hWarpPinchSprite,
+          		&m_hWarpBlackSprite,
+          		&m_hWarpBlackAuraSprite,
+          		&m_hWarpHaloSprite,
+          		&m_hWarpMidHaloSprite,
+          		&m_hWarpCoreSprite,
+          		&m_hWarpGuideBeam,
+          		&m_hWarpLight
+          	};
+          	for ( int i = 0; i < 9; i++ )
+          	{
+          		if ( handles[i]->Get() )
+          		{
+          			UTIL_Remove( handles[i]->Get() );
+          			*(handles[i]) = NULL;
+          		}
+          	}
+          }
+
+          void CWeaponAR2::UpdateWarpCannonEffects( void )
+          {
+          	CBasePlayer *pPlayer = ToBasePlayer( GetOwner() );
+          	if ( !pPlayer )
+          		return;
+
+          	if ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() && m_bShotDelayed )
+          	{
+          		m_bShotDelayed = false;
+          		if ( m_bWarpShotActive )
+          			StopSound( "npc/strider/charging.wav" );
+          		m_bWarpShotActive = false;
+          		m_flWarpCooldownEnd = 0.0f;
+          		StopWarpChargeEffect();
+          		return;
+          	}
+
+          	Vector vecForward, vecRight, vecUp;
+          	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
+          	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
+
+          	if ( m_bShotDelayed && m_bWarpShotActive )
+          	{
+          		float flElapsed = gpGlobals->curtime - m_flWarpChargeStart;
+
+          		if ( gpGlobals->curtime >= m_flNextChargeShake )
+          		{
+          			m_flNextChargeShake = gpGlobals->curtime + 0.08f;
+          			float flIntensity = clamp( flElapsed / WARP_CHARGE_TIME, 0.1f, 1.0f ) * 0.35f;
+          			pPlayer->ViewPunch( QAngle(
+          				random->RandomFloat( -flIntensity, flIntensity ),
+          				random->RandomFloat( -flIntensity, flIntensity ),
+          				0.0f
+          			) );
+          		}
+
+          		if ( m_hWarpPinchSprite.Get() )
+          		{
+          			if ( flElapsed >= WARP_PINCH_END )
+          			{
+          				UTIL_Remove( m_hWarpPinchSprite.Get() );
+          				m_hWarpPinchSprite = NULL;
+          			}
+          			else
+          			{
+          				float flPinchFrac = clamp( flElapsed / WARP_PINCH_END, 0.0f, 1.0f );
+          				CSprite *pPinch = static_cast<CSprite*>( m_hWarpPinchSprite.Get() );
+          				pPinch->SetAbsOrigin( vecMuzzle + ( vecForward * 3.0f ) );
+          				pPinch->SetScale( 0.075f - flPinchFrac * 0.06f );
+          			}
+          		}
+
+          		if ( flElapsed >= WARP_DARK_START && flElapsed < WARP_DARK_END )
+          		{
+          			if ( !m_bWarpDarkStarted )
+          			{
+          				m_bWarpDarkStarted = true;
+
+          				CSprite *pBlackAura = CSprite::SpriteCreate( WARP_BLACK_AURA_MAT, vecMuzzle + ( vecForward * 2.0f ), false );
+          				if ( pBlackAura )
+          				{
+          					pBlackAura->SetMoveType( MOVETYPE_NONE );
+          					pBlackAura->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pBlackAura->SetTransparency( kRenderTransTexture, 4, 6, 16, 20, kRenderFxNone );
+          					pBlackAura->SetBrightness( 20 );
+          					pBlackAura->SetScale( 0.10f );
+          					m_hWarpBlackAuraSprite = pBlackAura;
+          				}
+
+          				CSprite *pBlack = CSprite::SpriteCreate( WARP_BLACK_MAT, vecMuzzle, false );
+          				if ( pBlack )
+          				{
+          					pBlack->SetMoveType( MOVETYPE_NONE );
+          					pBlack->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pBlack->SetTransparency( kRenderTransTexture, 4, 6, 18, 25, kRenderFxNone );
+          					pBlack->SetBrightness( 25 );
+          					pBlack->SetScale( 0.06f );
+          					m_hWarpBlackSprite = pBlack;
+          				}
+          			}
+
+          			float flCoreScale = 0.06f;
+          			float flAuraScale = 0.10f;
+          			int iCoreAlpha = 25;
+          			int iAuraAlpha = 20;
+
+          			if ( flElapsed <= WARP_DARK_PEAK )
+          			{
+          				float flDarkIn = clamp( (flElapsed - WARP_DARK_START) / (WARP_DARK_PEAK - WARP_DARK_START), 0.0f, 1.0f );
+          				flCoreScale = 0.06f + flDarkIn * 0.21f;
+          				flAuraScale = 0.10f + flDarkIn * 0.36f;
+          				iCoreAlpha = (int)( 25.0f + flDarkIn * 185.0f );
+          				iAuraAlpha = (int)( 20.0f + flDarkIn * 130.0f );
+          			}
+          			else
+          			{
+          				float flDarkExpand = clamp( (flElapsed - WARP_DARK_PEAK) / (WARP_DARK_END - WARP_DARK_PEAK), 0.0f, 1.0f );
+          				float flDarkFade = 1.0f - flDarkExpand;
+          				flCoreScale = 0.27f + flDarkExpand * 0.20f;
+          				flAuraScale = 0.46f + flDarkExpand * 0.38f;
+          				iCoreAlpha = clamp( (int)( 210.0f * flDarkFade ), 1, 210 );
+          				iAuraAlpha = clamp( (int)( 150.0f * flDarkFade ), 1, 150 );
+          			}
+
+          			if ( m_hWarpBlackAuraSprite.Get() )
+          			{
+          				CSprite *pBlackAura = static_cast<CSprite*>( m_hWarpBlackAuraSprite.Get() );
+          				pBlackAura->SetAbsOrigin( vecMuzzle + ( vecForward * 2.0f ) );
+          				pBlackAura->SetScale( flAuraScale );
+          				pBlackAura->SetTransparency( kRenderTransTexture, 4, 6, 16, iAuraAlpha, kRenderFxNone );
+          				pBlackAura->SetBrightness( iAuraAlpha );
+          			}
+          			if ( m_hWarpBlackSprite.Get() )
+          			{
+          				CSprite *pBlack = static_cast<CSprite*>( m_hWarpBlackSprite.Get() );
+          				pBlack->SetAbsOrigin( vecMuzzle );
+          				pBlack->SetScale( flCoreScale );
+          				pBlack->SetTransparency( kRenderTransTexture, 4, 6, 18, iCoreAlpha, kRenderFxNone );
+          				pBlack->SetBrightness( iCoreAlpha );
+          			}
+          		}
+          		else if ( flElapsed >= WARP_DARK_END )
+          		{
+          			if ( m_hWarpBlackSprite.Get() )     { UTIL_Remove( m_hWarpBlackSprite.Get() );     m_hWarpBlackSprite = NULL; }
+          			if ( m_hWarpBlackAuraSprite.Get() ) { UTIL_Remove( m_hWarpBlackAuraSprite.Get() ); m_hWarpBlackAuraSprite = NULL; }
+          		}
+
+          		if ( flElapsed >= WARP_BLUE_START )
+          		{
+          			if ( !m_bWarpBlueStarted )
+          			{
+          				m_bWarpBlueStarted = true;
+
+          				CSprite *pHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + ( vecForward * 2.5f ), false );
+          				if ( pHalo )
+          				{
+          					pHalo->SetMoveType( MOVETYPE_NONE );
+          					pHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pHalo->SetTransparency( kRenderTransAdd, 32, 62, 255, 110, kRenderFxNoDissipation );
+          					pHalo->SetBrightness( 110 );
+          					pHalo->SetScale( 0.85f );
+          					m_hWarpHaloSprite = pHalo;
+          				}
+
+          				CSprite *pMidHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + ( vecForward * 1.5f ), false );
+          				if ( pMidHalo )
+          				{
+          					pMidHalo->SetMoveType( MOVETYPE_NONE );
+          					pMidHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pMidHalo->SetTransparency( kRenderTransAdd, 75, 130, 255, 130, kRenderFxNoDissipation );
+          					pMidHalo->SetBrightness( 130 );
+          					pMidHalo->SetScale( 0.35f );
+          					m_hWarpMidHaloSprite = pMidHalo;
+          				}
+
+          				CBaseEntity *pLight = CreateEntityByName( "light_dynamic" );
+          				if ( pLight )
+          				{
+          					pLight->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
+          					pLight->KeyValue( "_light", "28 72 255 255" );
+          					pLight->KeyValue( "distance", "110" );
+          					pLight->KeyValue( "brightness", "1" );
+          					pLight->KeyValue( "style", "0" );
+          					DispatchSpawn( pLight );
+          					pLight->Activate();
+          					pLight->AcceptInput( "TurnOn", this, this, variant_t(), 0 );
+          					m_hWarpLight = pLight;
+          				}
+          			}
+
+          			float flBlueFrac = clamp( (flElapsed - WARP_BLUE_START) / (WARP_CHARGE_TIME - WARP_BLUE_START), 0.0f, 1.0f );
+          			int iBlueBright = (int)( 110.0f + clamp( flBlueFrac * 2.5f, 0.0f, 1.0f ) * 145.0f );
+          			if ( m_hWarpHaloSprite.Get() )
+          			{
+          				CSprite *pHalo = static_cast<CSprite*>( m_hWarpHaloSprite.Get() );
+          				pHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 2.5f ) );
+          				pHalo->SetScale( 0.85f + flBlueFrac * 1.90f );
+          				pHalo->SetBrightness( iBlueBright );
+          			}
+          			if ( m_hWarpMidHaloSprite.Get() )
+          			{
+          				CSprite *pMidHalo = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() );
+          				pMidHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 1.5f ) );
+          				pMidHalo->SetScale( 0.35f + flBlueFrac * 0.78f );
+          				pMidHalo->SetBrightness( iBlueBright );
+          			}
+          			if ( m_hWarpLight.Get() )
+          			{
+          				m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
+          			}
+          		}
+
+          		if ( flElapsed >= WARP_PHASE2_START )
+          		{
+          			float flPhase2Frac = clamp( (flElapsed - WARP_PHASE2_START) / (WARP_CHARGE_TIME - WARP_PHASE2_START), 0.0f, 1.0f );
+
+          			if ( !m_bWarpPhase2Started )
+          			{
+          				m_bWarpPhase2Started = true;
+
+          				CSprite *pFlare = CSprite::SpriteCreate( WARP_MUZZLE_MAT, vecMuzzle + ( vecForward * 1.0f ), false );
+          				if ( pFlare )
+          				{
+          					pFlare->SetMoveType( MOVETYPE_NONE );
+          					pFlare->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pFlare->SetTransparency( kRenderTransAdd, 100, 170, 255, 255, kRenderFxNoDissipation );
+          					pFlare->SetBrightness( 255 );
+          					pFlare->SetScale( 0.18f );
+          					m_hWarpChargeSprite = pFlare;
+          				}
+
+          				CSprite *pCore = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle, false );
+          				if ( pCore )
+          				{
+          					pCore->SetMoveType( MOVETYPE_NONE );
+          					pCore->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          					pCore->SetTransparency( kRenderTransAdd, 255, 255, 255, 255, kRenderFxNoDissipation );
+          					pCore->SetBrightness( 255 );
+          					pCore->SetScale( 0.18f );
+          					m_hWarpCoreSprite = pCore;
+          				}
+
+          				Vector vecSrc = pPlayer->Weapon_ShootPosition();
+          				Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
+          				trace_t tr;
+          				UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
+
+          				CBeam *pGuide = CBeam::BeamCreate( WARP_BEAM_CORE, 0.25f );
+          				if ( pGuide )
+          				{
+          					pGuide->PointsInit( vecMuzzle, tr.endpos );
+          					pGuide->SetColor( 135, 195, 255 );
+          					pGuide->SetBrightness( 165 );
+          					pGuide->SetNoise( 0.0f );
+          					pGuide->SetEndWidth( 0.30f );
+          					m_hWarpGuideBeam = pGuide;
+          				}
+          			}
+
+          			if ( m_hWarpChargeSprite.Get() )
+          			{
+          				CSprite *pFlare = static_cast<CSprite*>( m_hWarpChargeSprite.Get() );
+          				pFlare->SetAbsOrigin( vecMuzzle + ( vecForward * 1.0f ) );
+          				pFlare->SetScale( 0.18f + flPhase2Frac * 0.36f );
+          			}
+          			if ( m_hWarpCoreSprite.Get() )
+          			{
+          				CSprite *pCore = static_cast<CSprite*>( m_hWarpCoreSprite.Get() );
+          				pCore->SetAbsOrigin( vecMuzzle );
+          				pCore->SetScale( 0.18f + flPhase2Frac * 0.34f );
+          			}
+          			if ( m_hWarpGuideBeam.Get() )
+          			{
+          				Vector vecSrc = pPlayer->Weapon_ShootPosition();
+          				Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
+          				trace_t tr;
+          				UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
+
+          				CBeam *pGuide = static_cast<CBeam*>( m_hWarpGuideBeam.Get() );
+          				pGuide->SetStartPos( vecMuzzle );
+          				pGuide->SetEndPos( tr.endpos );
+          				pGuide->SetWidth( 0.25f + flPhase2Frac * 0.18f );
+          				pGuide->SetEndWidth( 0.30f + flPhase2Frac * 0.22f );
+          			}
+          		}
+          	}
+          	else if ( m_flWarpCooldownEnd > 0.0f )
+          	{
+          		float flTimeLeft = m_flWarpCooldownEnd - gpGlobals->curtime;
+          		float flRemain = flTimeLeft / WARP_COOLDOWN_TIME;
+          		if ( flRemain <= 0.0f )
+          		{
+          			m_flWarpCooldownEnd = 0.0f;
+          			StopWarpChargeEffect();
+          		}
+          		else
+          		{
+          			flRemain = clamp( flRemain, 0.0f, 1.0f );
+          			float flCurve = flRemain * ( 0.35f + 0.65f * flRemain );
+          			int iBright = (int)( 255.0f * flCurve );
+
+          			if ( m_hWarpHaloSprite.Get() )
+          			{
+          				CSprite *pHalo = static_cast<CSprite*>( m_hWarpHaloSprite.Get() );
+          				pHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 2.5f ) );
+          				pHalo->SetScale( 0.12f + flCurve * 2.55f );
+          				pHalo->SetBrightness( iBright );
+          			}
+          			if ( m_hWarpMidHaloSprite.Get() )
+          			{
+          				CSprite *pMidHalo = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() );
+          				pMidHalo->SetAbsOrigin( vecMuzzle + ( vecForward * 1.5f ) );
+          				pMidHalo->SetScale( 0.06f + flCurve * 1.05f );
+          				pMidHalo->SetBrightness( iBright );
+          			}
+          			if ( m_hWarpChargeSprite.Get() )
+          			{
+          				CSprite *pFlare = static_cast<CSprite*>( m_hWarpChargeSprite.Get() );
+          				pFlare->SetAbsOrigin( vecMuzzle + ( vecForward * 1.0f ) );
+          				pFlare->SetScale( 0.04f + flCurve * 0.48f );
+          				pFlare->SetBrightness( iBright );
+          			}
+          			if ( m_hWarpCoreSprite.Get() )
+          			{
+          				CSprite *pCore = static_cast<CSprite*>( m_hWarpCoreSprite.Get() );
+          				pCore->SetAbsOrigin( vecMuzzle );
+          				pCore->SetScale( 0.04f + flCurve * 0.46f );
+          				pCore->SetBrightness( iBright );
+          			}
+          			if ( m_hWarpLight.Get() )
+          			{
+          				float flSinceFire = WARP_COOLDOWN_TIME - flTimeLeft;
+          				if ( flSinceFire >= WARP_LIGHT_FADE )
+          				{
+          					UTIL_Remove( m_hWarpLight.Get() );
+          					m_hWarpLight = NULL;
+          				}
+          				else
+          				{
+          					float flLightFrac = 1.0f - clamp( flSinceFire / WARP_LIGHT_FADE, 0.0f, 1.0f );
+          					m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
+          					variant_t vDist;
+          					vDist.SetFloat( 110.0f * flLightFrac );
+          					m_hWarpLight.Get()->AcceptInput( "distance", this, this, vDist, 0 );
+          				}
+          			}
+          		}
+          	}
+          }
+
+          bool CWeaponAR2::Holster( CBaseCombatWeapon *pSwitchingTo )
+          {
+          	if ( m_bShotDelayed )
+          	{
+          		m_bShotDelayed = false;
+          		if ( m_bWarpShotActive )
+          			StopSound( "npc/strider/charging.wav" );
+          	}
+          	m_bWarpShotActive = false;
+          	m_flWarpCooldownEnd = 0.0f;
+          	StopWarpChargeEffect();
+          	return BaseClass::Holster( pSwitchingTo );
+          }
+
+          void CWeaponAR2::DelayedAttack( void )
+          {
+          	m_bShotDelayed = false;
+
+          	CBasePlayer *pOwner = ToBasePlayer( GetOwner() );
+          	if ( !pOwner )
+          	{
+          		m_bWarpShotActive = false;
+          		StopWarpChargeEffect();
+          		return;
+          	}
+
+          	if ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() )
+          	{
+          		m_bWarpShotActive = false;
+          		StopWarpChargeEffect();
+          		return;
+          	}
+
+          	pOwner->RemoveAmmo( 1, m_iSecondaryAmmoType );
+
+          	if ( m_bWarpShotActive )
+          	{
+          		m_bWarpShotActive = false;
+          		FireWarpCannon( pOwner );
+          		return;
+          	}
+
+          	WeaponSound( WPN_DOUBLE );
+          	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
+          	pOwner->SetAnimation( PLAYER_ATTACK1 );
+
+          	Vector vecSrc = pOwner->Weapon_ShootPosition();
+          	Vector vecAiming = pOwner->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
+          	Vector vecVelocity = vecAiming * 1000.0f;
+
+          	CreateCombineBall( vecSrc, vecVelocity, 10.0f, 150.0f, 4.0f, pOwner );
+
+          	pOwner->ViewPunch( QAngle( random->RandomFloat( -8.0f, -12.0f ), random->RandomFloat( 1.0f, 2.0f ), 0.0f ) );
+          	CSoundEnt::InsertSound( SOUND_COMBAT, GetAbsOrigin(), 600, 0.2f, GetOwner() );
+          	m_flNextSecondaryAttack = gpGlobals->curtime + 0.5f;
+          }
+
+          void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
+          {
+          	if ( m_hWarpBlackSprite.Get() )     { UTIL_Remove( m_hWarpBlackSprite.Get() );     m_hWarpBlackSprite = NULL; }
+          	if ( m_hWarpBlackAuraSprite.Get() ) { UTIL_Remove( m_hWarpBlackAuraSprite.Get() ); m_hWarpBlackAuraSprite = NULL; }
+          	if ( m_hWarpPinchSprite.Get() )     { UTIL_Remove( m_hWarpPinchSprite.Get() );     m_hWarpPinchSprite = NULL; }
+          	if ( m_hWarpGuideBeam.Get() )       { UTIL_Remove( m_hWarpGuideBeam.Get() );       m_hWarpGuideBeam = NULL; }
+
+          	m_flWarpCooldownEnd = gpGlobals->curtime + WARP_COOLDOWN_TIME;
+
+          	Vector vecSrc = pPlayer->Weapon_ShootPosition();
+          	Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
+          	Vector vecEnd = vecSrc + ( vecAiming * MAX_TRACE_LENGTH );
+
+          	trace_t tr;
+          	UTIL_TraceLine( vecSrc, vecEnd, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
+
+          	EmitSound( "npc/strider/fire.wav" );
+          	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
+          	pPlayer->SetAnimation( PLAYER_ATTACK1 );
+          	pPlayer->ViewPunch( QAngle( -9.5f, random->RandomFloat( -2.0f, 2.0f ), 0.0f ) );
+          	pPlayer->ApplyAbsVelocityImpulse( -vecAiming * 250.0f );
+
+          	color32 warpFlash = { 160, 200, 255, 35 };
+          	UTIL_ScreenFade( pPlayer, warpFlash, 0.16f, 0.0f, FFADE_IN );
+
+          	Vector vecMuzzlePos = GetWarpMuzzlePos( pPlayer );
+
+          	CBeam *pOuter = CBeam::BeamCreate( WARP_BEAM_OUTER, 5.5f );
+          	if ( pOuter )
+          	{
+          		pOuter->PointsInit( vecMuzzlePos, tr.endpos );
+          		pOuter->SetColor( 75, 155, 255 );
+          		pOuter->SetBrightness( 255 );
+          		pOuter->SetNoise( 0.8f );
+          		pOuter->SetEndWidth( 16.0f );
+          		pOuter->LiveForTime( 0.26f );
+          	}
+
+          	CBeam *pMid = CBeam::BeamCreate( WARP_BEAM_MID, 3.2f );
+          	if ( pMid )
+          	{
+          		pMid->PointsInit( vecMuzzlePos, tr.endpos );
+          		pMid->SetColor( 50, 130, 255 );
+          		pMid->SetBrightness( 255 );
+          		pMid->SetNoise( 1.2f );
+          		pMid->SetEndWidth( 9.5f );
+          		pMid->LiveForTime( 0.21f );
+          	}
+
+          	CBeam *pCore = CBeam::BeamCreate( WARP_BEAM_CORE, 1.6f );
+          	if ( pCore )
+          	{
+          		pCore->PointsInit( vecMuzzlePos, tr.endpos );
+          		pCore->SetColor( 255, 255, 255 );
+          		pCore->SetBrightness( 255 );
+          		pCore->SetNoise( 0.1f );
+          		pCore->SetEndWidth( 4.4f );
+          		pCore->LiveForTime( 0.16f );
+          	}
+
+          #if HAS_NATIVE_CONCUSSIVE_BLAST
+          	CreateConcussiveBlast( tr.endpos, tr.plane.normal, pPlayer, 1.0f );
+          #endif
+
+          	CBaseEntity *pPhysExp = CreateEntityByName( "env_physexplosion" );
+          	if ( pPhysExp )
+          	{
+          		pPhysExp->SetAbsOrigin( tr.endpos + tr.plane.normal * 8.0f );
+          		pPhysExp->KeyValue( "magnitude", "480" );
+          		pPhysExp->KeyValue( "radius", "350" );
+          		pPhysExp->KeyValue( "spawnflags", "1" );
+          		DispatchSpawn( pPhysExp );
+          		pPhysExp->Activate();
+          		pPhysExp->AcceptInput( "Explode", pPlayer, this, variant_t(), 0 );
+          		pPhysExp->SetThink( &CBaseEntity::SUB_Remove );
+          		pPhysExp->SetNextThink( gpGlobals->curtime + 0.5f );
+          	}
+
+          	UTIL_DecalTrace( &tr, "Scorch" );
+
+          	CEffectData data;
+          	data.m_vOrigin = tr.endpos;
+          	data.m_vNormal = tr.plane.normal;
+          	DispatchEffect( "cball_explode", data );
+          	DispatchEffect( "AR2Explosion", data );
+
+          	CSprite *pBulge = CSprite::SpriteCreate( WARP_BULGE_MAT, tr.endpos + tr.plane.normal * 14.0f, false );
+          	if ( pBulge )
+          	{
+          		pBulge->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
+          		pBulge->SetScale( 0.6f );
+          		pBulge->Expand( 18.0f, 800.0f );
+          	}
+
+          	CSprite *pImpactGlow = CSprite::SpriteCreate( WARP_GLOW_MAT, tr.endpos + tr.plane.normal * 10.0f, false );
+          	if ( pImpactGlow )
+          	{
+          		pImpactGlow->SetTransparency( kRenderTransAdd, 45, 115, 255, 255, kRenderFxNoDissipation );
+          		pImpactGlow->SetScale( 2.6f );
+          		pImpactGlow->Expand( 14.0f, 750.0f );
+          	}
+
+          	if ( tr.m_pEnt && tr.m_pEnt != pPlayer )
+          	{
+          		CTakeDamageInfo directDmg( this, pPlayer, 550.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
+          		CalculateExplosiveDamageForce( &directDmg, vecAiming, tr.endpos, 4.0f );
+          		tr.m_pEnt->TakeDamage( directDmg );
+          	}
+
+          	CTakeDamageInfo dmgInfo( this, pPlayer, 320.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
+          	CalculateExplosiveDamageForce( &dmgInfo, vecAiming, tr.endpos, 4.5f );
+          	RadiusDamage( dmgInfo, tr.endpos, 290.0f, CLASS_NONE, pPlayer );
+
+          	UTIL_ScreenShake( tr.endpos, 24.0f, 150.0f, 1.4f, 1300.0f, SHAKE_START );
+          }
+          """)
+
+          txt = txt.rstrip() + "\n\n" + warp_toggle_code + "\n"
+          with open(cpp_path, "w", encoding="utf-8") as f:
+              f.write(txt)
+          print("1/7 weapon_ar2 atualizado (Warp Cannon V8 + bloqueio de escudo).")
+
+          # =====================================================================
+          # 2) INFINITE AMMO 1 & 2 + BLOQUEIO DE TIRO NO ESCUDO
+          # =====================================================================
+          bcc_path = "game/server/basecombatcharacter.cpp"
+          with open(bcc_path, "r", encoding="utf-8", errors="ignore") as f:
+              bcc_txt = f.read()
+
+          if "ConVar mod_infinite_ammo" not in bcc_txt:
+              ammo_cvars = textwrap.dedent(r"""
+              ConVar mod_infinite_ammo( "mod_infinite_ammo", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Municao infinita em todas as armas sem recarregar, incluindo ALT" );
+              ConVar mod_infinite_ammo2( "mod_infinite_ammo2", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Apenas municao reserva infinita (pente gasta e recarrega normalmente)" );
+              """)
+              if '#include "tier0/memdbgon.h"' in bcc_txt:
+                  bcc_txt = bcc_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + ammo_cvars, 1)
+              else:
+                  bcc_txt = ammo_cvars + bcc_txt
+
+          bcc_txt = re.sub(
+              r'(void\s+CBaseCombatCharacter::RemoveAmmo\s*\([^)]*\)\s*\{)',
+              r'\1\n\tif ( IsPlayer() && ( mod_infinite_ammo.GetBool() || mod_infinite_ammo2.GetBool() ) ) return;\n',
+              bcc_txt
+          )
+          with open(bcc_path, "w", encoding="utf-8") as f:
+              f.write(bcc_txt)
+
+          wep_h_path = "game/shared/basecombatweapon_shared.h"
+          with open(wep_h_path, "r", encoding="utf-8", errors="ignore") as f:
+              wep_h = f.read()
+
+          if "ModRefillInfiniteAmmo" not in wep_h:
+              wep_h = re.sub(
+                  r'(virtual\s+void\s+ItemPostFrame\s*\()',
+                  '#ifdef GAME_DLL\n\tvoid\t\t\tModRefillInfiniteAmmo( void );\n\tvoid\t\t\tModBlockWeaponFire( void );\n#endif\n\t\\1',
+                  wep_h,
+                  count=1
+              )
+              with open(wep_h_path, "w", encoding="utf-8") as f:
+                  f.write(wep_h)
+
+          wep_cpp_path = "game/shared/basecombatweapon_shared.cpp"
+          with open(wep_cpp_path, "r", encoding="utf-8", errors="ignore") as f:
+              wep_cpp = f.read()
+
+          if "CBaseCombatWeapon::ModRefillInfiniteAmmo" not in wep_cpp:
+              wep_cpp += textwrap.dedent(r"""
+
+              #ifdef GAME_DLL
+              extern ConVar mod_infinite_ammo;
+              extern ConVar mod_infinite_ammo2;
+              void CBaseCombatWeapon::ModRefillInfiniteAmmo( void )
+              {
+              	bool bFullInf = mod_infinite_ammo.GetBool();
+              	bool bReserveInf = mod_infinite_ammo2.GetBool();
+              	if ( !bFullInf && !bReserveInf )
+              		return;
+
+              	CBaseCombatCharacter *pModOwner = GetOwner();
+              	if ( !pModOwner || !pModOwner->IsPlayer() )
+              		return;
+
+              	if ( bFullInf )
+              	{
+              		if ( UsesClipsForAmmo1() && !FClassnameIs( this, "weapon_crossbow" ) )
+              		{
+              			int iMax1 = GetMaxClip1();
+              			if ( iMax1 > 0 && m_iClip1 < iMax1 )
+              				m_iClip1 = iMax1;
+              		}
+
+              		if ( UsesClipsForAmmo2() )
+              		{
+              			int iMax2 = GetMaxClip2();
+              			if ( iMax2 > 0 && m_iClip2 < iMax2 )
+              				m_iClip2 = iMax2;
+              		}
+              	}
+
+              	if ( m_iPrimaryAmmoType >= 0 )
+              	{
+              		int iMinPrimary = 1;
+              		if ( bReserveInf && !bFullInf && UsesClipsForAmmo1() && GetMaxClip1() > 0 )
+              		{
+              			iMinPrimary = GetMaxClip1();
+              		}
+              		int iCurPrimary = pModOwner->GetAmmoCount( m_iPrimaryAmmoType );
+              		if ( iCurPrimary < iMinPrimary )
+              		{
+              			pModOwner->GiveAmmo( iMinPrimary - iCurPrimary, m_iPrimaryAmmoType, true );
+              		}
+              	}
+
+              	if ( m_iSecondaryAmmoType >= 0 && pModOwner->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
+              	{
+              		pModOwner->GiveAmmo( 1, m_iSecondaryAmmoType, true );
+              	}
+              }
+
+              void CBaseCombatWeapon::ModBlockWeaponFire( void )
+              {
+              	float flLockUntil = gpGlobals->curtime + 0.20f;
+              	if ( m_flNextPrimaryAttack < flLockUntil )
+              		m_flNextPrimaryAttack = flLockUntil;
+              	if ( m_flNextSecondaryAttack < flLockUntil )
+              		m_flNextSecondaryAttack = flLockUntil;
+              }
+              #endif
+              """)
+              with open(wep_cpp_path, "w", encoding="utf-8") as f:
+                  f.write(wep_cpp)
+          print("2/7 Infinite Ammo 1/2 + bloqueio de disparo no escudo aplicados.")
+
+          # =====================================================================
+          # 3) BATERIAS (DOBRO = 30, LIMITE 200) E LANTERNA/NVG EM hl2_player.cpp
+          # =====================================================================
+          hl2p_path = "game/server/hl2/hl2_player.cpp"
+          with open(hl2p_path, "r", encoding="utf-8", errors="ignore") as f:
+              hl2p_txt = f.read()
+
+          if "extern ConVar mod_super_combine;" not in hl2p_txt:
+              ext_blk = textwrap.dedent(r"""
+              extern ConVar mod_super_combine;
+              extern ConVar mod_sc_nvg;
+              """)
+              if '#include "tier0/memdbgon.h"' in hl2p_txt:
+                  hl2p_txt = hl2p_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + ext_blk, 1)
+              else:
+                  hl2p_txt = ext_blk + hl2p_txt
+
+          if "iMaxSuperArmor = 200" not in hl2p_txt:
+              super_battery_code = textwrap.dedent(r"""
+              	if ( mod_super_combine.GetBool() )
+              	{
+              		const int iMaxSuperArmor = 200;
+              		if ( ( ArmorValue() < iMaxSuperArmor ) && IsSuitEquipped() )
+              		{
+              			int iAddArmor = (int)( 30.0f * powerMultiplier );
+              			if ( iAddArmor < 30 )
+              				iAddArmor = 30;
+
+              			int iNewArmor = ArmorValue() + iAddArmor;
+              			if ( iNewArmor > iMaxSuperArmor )
+              				iNewArmor = iMaxSuperArmor;
+
+              			SetArmorValue( iNewArmor );
+
+              			CPASAttenuationFilter filter( this, "ItemBattery.Touch" );
+              			EmitSound( filter, entindex(), "ItemBattery.Touch" );
+
+              			CSingleUserRecipientFilter user( this );
+              			user.MakeReliable();
+              			UserMessageBegin( user, "ItemPickup" );
+              				WRITE_STRING( "item_battery" );
+              			MessageEnd();
+
+              			return true;
+              		}
+              		return false;
+              	}
+              """)
+              hl2p_txt, n_bat = re.subn(
+                  r'(bool\s+CHL2_Player::ApplyBattery\s*\([^)]*\)\s*\{)',
+                  r'\1\n' + super_battery_code,
+                  hl2p_txt,
+                  count=1
+              )
+              print("Patch ApplyBattery em hl2_player.cpp:", n_bat)
+
+          # Interceptar FlashlightTurnOn para usar Visao Noturna quando Super Combine estiver ativo
+          if "mod_sc_nvg.SetValue(" not in hl2p_txt:
+              nvg_hook = textwrap.dedent(r"""
+              	if ( mod_super_combine.GetBool() )
+              	{
+              		if ( FlashlightIsOn() )
+              			FlashlightTurnOff();
+              		bool bEnableNvg = !mod_sc_nvg.GetBool();
+              		mod_sc_nvg.SetValue( bEnableNvg ? 1 : 0 );
+              		EmitSound( bEnableNvg ? "HL2Player.FlashLightOn" : "HL2Player.FlashLightOff" );
+              		return;
+              	}
+              """)
+              hl2p_txt, n_fl = re.subn(
+                  r'(void\s+CHL2_Player::FlashlightTurnOn\s*\([^)]*\)\s*\{)',
+                  r'\1\n' + nvg_hook,
+                  hl2p_txt,
+                  count=1
+              )
+              print("Patch FlashlightTurnOn -> Visao Noturna em hl2_player.cpp:", n_fl)
+
+          with open(hl2p_path, "w", encoding="utf-8") as f:
+              f.write(hl2p_txt)
+          print("3/7 Baterias (30 / max 200) e Visao Noturna na lanterna aplicados.")
+
+          # =====================================================================
+          # 4) SUIT CHARGERS (CURA HP + TRAJE ATE 200 IGUAL CIDADELA)
+          # =====================================================================
+          charger_files = []
+          for pat in ("game/server/**/*suitcharger*.cpp", "game/server/**/*recharge*.cpp"):
+              charger_files.extend(glob.glob(pat, recursive=True))
+
+          for ch_path in sorted(set(charger_files)):
+              with open(ch_path, "r", encoding="utf-8", errors="ignore") as f:
+                  ch_txt = f.read()
+              changed = False
+              if "SF_CITADEL_RECHARGER" in ch_txt:
+                  if "extern ConVar mod_super_combine;" not in ch_txt:
+                      if '#include "tier0/memdbgon.h"' in ch_txt:
+                          ch_txt = ch_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\nextern ConVar mod_super_combine;\n', 1)
+                      else:
+                          ch_txt = 'extern ConVar mod_super_combine;\n' + ch_txt
+                  ch_txt = re.sub(
+                      r'HasSpawnFlags\s*\(\s*SF_CITADEL_RECHARGER\s*\)',
+                      '( HasSpawnFlags( SF_CITADEL_RECHARGER ) || mod_super_combine.GetBool() )',
+                      ch_txt
+                  )
+                  # Garantir energia estilo Cidadela (500) ao usar o carregador no Modo Super Combine
+                  ch_txt = re.sub(
+                      r'(void\s+\w+::Use\s*\([^)]*\)\s*\{)',
+                      r'\1\n\tif ( mod_super_combine.GetBool() && m_iJuice > 0 && m_iJuice < 250 ) m_iJuice = 500;\n',
+                      ch_txt,
+                      count=1
+                  )
+                  changed = True
+              elif "MAX_NORMAL_BATTERY" in ch_txt and "m_iJuice" in ch_txt:
+                  if "extern ConVar mod_super_combine;" not in ch_txt:
+                      if '#include "tier0/memdbgon.h"' in ch_txt:
+                          ch_txt = ch_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\nextern ConVar mod_super_combine;\n', 1)
+                      else:
+                          ch_txt = 'extern ConVar mod_super_combine;\n' + ch_txt
+                  ch_txt = re.sub(
+                      r'\bMAX_NORMAL_BATTERY\b',
+                      '( mod_super_combine.GetBool() ? 200 : 100 )',
+                      ch_txt
+                  )
+                  changed = True
+              if changed:
+                  with open(ch_path, "w", encoding="utf-8") as f:
+                      f.write(ch_txt)
+                  print("4/7 Suit Charger atualizado:", ch_path)
+
+          # =====================================================================
+          # 5) SUPER COMBINE SERVER: ESCUDO, INVOCACOES, ALIANCA E ARMOR INFINITO
+          # =====================================================================
+          pl_path = "game/server/player.cpp"
+          with open(pl_path, "r", encoding="utf-8", errors="ignore") as f:
+              pl_txt = f.read()
+
+          dissolve_inc = None
+          for dp in glob.glob("game/server/**/[Ee]ntity[Dd]issolve.h", recursive=True):
+              dissolve_inc = os.path.basename(dp)
+              break
+          print("EntityDissolve header:", dissolve_inc)
+
+          pl_needed_inc = [
+              '#include "ai_basenpc.h"',
+              '#include "te_effect_dispatch.h"',
+          ]
+          if dissolve_inc:
+              pl_needed_inc.append(f'#include "{dissolve_inc}"')
+
+          missing_pl_inc = [inc for inc in pl_needed_inc if inc not in pl_txt]
+          if missing_pl_inc:
+              inc_blk = "\n".join(missing_pl_inc) + "\n"
+              if '#include "tier0/memdbgon.h"' in pl_txt:
+                  pl_txt = pl_txt.replace('#include "tier0/memdbgon.h"', inc_blk + '#include "tier0/memdbgon.h"', 1)
+              else:
+                  pl_txt = inc_blk + pl_txt
+
+          if "ConVar mod_super_combine" not in pl_txt:
+              pl_cvars = textwrap.dedent(r"""
+              ConVar mod_infinite_armor( "mod_infinite_armor", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Impede o Suit de diminuir ao tomar dano" );
+              ConVar mod_super_combine( "mod_super_combine", "0", FCVAR_REPLICATED, "Ativa o Modo Super Combine" );
+              ConVar mod_sc_shield( "mod_sc_shield", "0", FCVAR_REPLICATED, "Ativa o Escudo frontal Combine" );
+              ConVar mod_sc_nvg( "mod_sc_nvg", "0", FCVAR_REPLICATED, "Ativa a Visao Noturna Combine" );
+              ConVar mod_sc_shield_hit( "mod_sc_shield_hit", "0", FCVAR_REPLICATED, "Timestamp do ultimo impacto bloqueado pelo Escudo" );
+              ConVar mod_sc_summon_count( "mod_sc_summon_count", "0", FCVAR_REPLICATED, "Quantidade atual de grupos invocados (0 a 2)" );
+              extern ConVar mod_infinite_ammo;
+              extern ConVar mod_infinite_ammo2;
+
+              static void SC_RecordPlayerAttacker( CBaseEntity *pAttacker );
+              static void SC_PostThinkUpdate( CBasePlayer *pPlayer );
+              static void SC_DissolveAllSummons( CBasePlayer *pPlayer, bool bPlaySound );
+              """)
+              if '#include "tier0/memdbgon.h"' in pl_txt:
+                  pl_txt = pl_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + pl_cvars, 1)
+              else:
+                  pl_txt = pl_cvars + pl_txt
+
+          if "CModInfiniteArmorGuard" not in pl_txt:
+              guard_def = textwrap.dedent(r"""
+              struct CModInfiniteArmorGuard
+              {
+              	CBasePlayer *m_pPlayer;
+              	int m_iSavedArmor;
+              	CModInfiniteArmorGuard( CBasePlayer *p ) : m_pPlayer( p ), m_iSavedArmor( p ? p->ArmorValue() : 0 ) {}
+              	~CModInfiniteArmorGuard()
+              	{
+              		if ( m_pPlayer && mod_infinite_armor.GetBool() && m_pPlayer->ArmorValue() < m_iSavedArmor )
+              		{
+              			m_pPlayer->SetArmorValue( m_iSavedArmor );
+              		}
+              	}
+              };
+              """)
+
+              shield_block_code = textwrap.dedent(r"""
+              	if ( inputInfo.GetAttacker() && inputInfo.GetAttacker() != this )
+              	{
+              		SC_RecordPlayerAttacker( inputInfo.GetAttacker() );
+              	}
+
+              	if ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() )
+              	{
+              		int iDmgType = inputInfo.GetDamageType();
+              		const int iNonBlockable = DMG_FALL | DMG_DROWN | DMG_RADIATION | DMG_POISON | DMG_NERVEGAS | DMG_DROWNRECOVER;
+              		if ( !( iDmgType & iNonBlockable ) )
+              		{
+              			Vector vecFwd;
+              			EyeVectors( &vecFwd );
+
+              			Vector vecThreat = inputInfo.GetDamagePosition();
+              			if ( vecThreat == vec3_origin && inputInfo.GetInflictor() )
+              				vecThreat = inputInfo.GetInflictor()->WorldSpaceCenter();
+              			if ( vecThreat == vec3_origin && inputInfo.GetAttacker() )
+              				vecThreat = inputInfo.GetAttacker()->WorldSpaceCenter();
+
+              			Vector vecToThreat = vecThreat - EyePosition();
+              			float flDist = vecToThreat.NormalizeInPlace();
+              			if ( flDist > 0.01f && DotProduct( vecFwd, vecToThreat ) > 0.25f )
+              			{
+              				Vector vecBlockPos = EyePosition() + ( vecFwd * 28.0f );
+              				CEffectData shieldFx;
+              				shieldFx.m_vOrigin = vecBlockPos;
+              				shieldFx.m_vNormal = -vecFwd;
+              				DispatchEffect( "StunstickImpact", shieldFx );
+
+              				EmitSound( "weapons/physcannon/energy_bounce1.wav" );
+              				ViewPunch( QAngle( random->RandomFloat( -0.8f, 0.8f ), random->RandomFloat( -0.8f, 0.8f ), 0.0f ) );
+              				mod_sc_shield_hit.SetValue( gpGlobals->curtime );
+              				return 0;
+              			}
+              		}
+              	}
+              """)
+
+              pl_txt = re.sub(
+                  r'(int\s+CBasePlayer::OnTakeDamage\s*\(\s*const\s+CTakeDamageInfo\s*&\s*(\w+)\s*\)\s*\{)',
+                  lambda m: guard_def + m.group(1) + "\n\tCModInfiniteArmorGuard _modArmorGuard( this );\n" + shield_block_code.replace("inputInfo", m.group(2)),
+                  pl_txt,
+                  count=1
+              )
+
+          if "mod_infinite_armor.GetBool() ) return;" not in pl_txt:
+              pl_txt = re.sub(
+                  r'(void\s+CBasePlayer::IncrementArmorValue\s*\(\s*int\s+(\w+)[^)]*\)\s*\{)',
+                  r'\1\n\tif ( \2 < 0 && mod_infinite_armor.GetBool() ) return;\n',
+                  pl_txt,
+                  count=1
+              )
+
+          if "SC_PostThinkUpdate( this );" not in pl_txt:
+              pl_txt = re.sub(
+                  r'(void\s+CBasePlayer::PostThink\s*\([^)]*\)\s*\{)',
+                  r'\1\n\tif ( mod_infinite_ammo.GetBool() || mod_infinite_ammo2.GetBool() )\n\t{\n\t\tCBaseCombatWeapon *pModWep = GetActiveWeapon();\n\t\tif ( pModWep ) pModWep->ModRefillInfiniteAmmo();\n\t}\n\tSC_PostThinkUpdate( this );\n',
+                  pl_txt,
+                  count=1
+              )
+
+          dissolve_call = (
+              'CEntityDissolve::Create( pEnt, "", gpGlobals->curtime, ENTITY_DISSOLVE_NORMAL );'
+              if dissolve_inc
+              else ''
+          )
+
+          sc_server_impl = textwrap.dedent(r"""
+          // =========================================================================
+          // MODO SUPER COMBINE (SERVIDOR): INVOCACOES, ALIANCA, ESCUDO E NVG
+          // =========================================================================
+          #define SC_MAX_SUMMON_ENTS   32
+          #define SC_MAX_ATTACKERS     32
+          #define SC_MAX_SUMMON_SLOTS  2
+
+          struct SCSummonEntry_t
+          {
+          	EHANDLE hEnt;
+          	int     iType; // 1=elite, 2=strider, 3=gunship, 4=manhack
+          };
+
+          static SCSummonEntry_t g_SCSummons[SC_MAX_SUMMON_ENTS];
+          static EHANDLE         g_SCGunshipTracks[4];
+          static Vector          g_vecSCGunshipCenter = vec3_origin;
+          static EHANDLE         g_SCPlayerAttackers[SC_MAX_ATTACKERS];
+          static int             g_iSCSummonSlotsUsed = 0;
+          static float           g_flSCNextAiUpdate = 0.0f;
+          static float           g_flSCNextFollowUpdate = 0.0f;
+          static bool            g_bSCWasActive = false;
+
+          static bool SC_IsSummonEntity( CBaseEntity *pEnt )
+          {
+          	if ( !pEnt )
+          		return false;
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		if ( g_SCSummons[i].hEnt.Get() == pEnt )
+          			return true;
+          	}
+          	return false;
+          }
+
+          static void SC_AddSummonHandle( CBaseEntity *pEnt, int iType )
+          {
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		if ( !g_SCSummons[i].hEnt.Get() )
+          		{
+          			g_SCSummons[i].hEnt = pEnt;
+          			g_SCSummons[i].iType = iType;
+          			return;
+          		}
+          	}
+          }
+
+          static void SC_RecordPlayerAttacker( CBaseEntity *pAttacker )
+          {
+          	if ( !pAttacker || !pAttacker->MyNPCPointer() )
+          		return;
+          	if ( SC_IsSummonEntity( pAttacker ) )
+          		return;
+
+          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ )
+          	{
+          		if ( g_SCPlayerAttackers[i].Get() == pAttacker )
+          			return;
+          	}
+          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ )
+          	{
+          		if ( !g_SCPlayerAttackers[i].Get() || !g_SCPlayerAttackers[i].Get()->IsAlive() )
+          		{
+          			g_SCPlayerAttackers[i] = pAttacker;
+          			return;
+          		}
+          	}
+          }
+
+          static bool SC_IsRecordedAttacker( CBaseEntity *pEnt )
+          {
+          	if ( !pEnt )
+          		return false;
+          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ )
+          	{
+          		if ( g_SCPlayerAttackers[i].Get() == pEnt )
+          			return true;
+          	}
+          	return false;
+          }
+
+          static void SC_RemoveGunshipTracks( void )
+          {
+          	for ( int i = 0; i < 4; i++ )
+          	{
+          		if ( g_SCGunshipTracks[i].Get() )
+          		{
+          			UTIL_Remove( g_SCGunshipTracks[i].Get() );
+          			g_SCGunshipTracks[i] = NULL;
+          		}
+          	}
+          }
+
+          static void SC_UpdateGunshipTracks( CBasePlayer *pPlayer )
+          {
+          	if ( !pPlayer )
+          		return;
+
+          	Vector vecBase = pPlayer->GetAbsOrigin();
+          	const float flRadius = 320.0f;
+          	const float flHeight = 280.0f;
+          	const float offsets[4][2] = {
+          		{  flRadius,  0.0f },
+          		{  0.0f,  flRadius },
+          		{ -flRadius,  0.0f },
+          		{  0.0f, -flRadius }
+          	};
+
+          	for ( int i = 0; i < 4; i++ )
+          	{
+          		CBaseEntity *pTrack = g_SCGunshipTracks[i].Get();
+          		if ( !pTrack )
+          			continue;
+
+          		Vector vecStart = vecBase + Vector( 0, 0, 72.0f );
+          		Vector vecDesired = vecBase + Vector( offsets[i][0], offsets[i][1], flHeight );
+
+          		trace_t tr;
+          		UTIL_TraceLine( vecStart, vecDesired, MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &tr );
+          		Vector vecPos = tr.endpos;
+          		if ( tr.fraction < 1.0f )
+          			vecPos += tr.plane.normal * 48.0f;
+
+          		pTrack->SetAbsOrigin( vecPos );
+          	}
+          	g_vecSCGunshipCenter = vecBase;
+          }
+
+          static void SC_CreateGunshipTracks( CBasePlayer *pPlayer )
+          {
+          	SC_RemoveGunshipTracks();
+
+          	static const char *s_szNames[4] = { "sc_gs_pt_0", "sc_gs_pt_1", "sc_gs_pt_2", "sc_gs_pt_3" };
+          	for ( int i = 0; i < 4; i++ )
+          	{
+          		CBaseEntity *pTrack = CreateEntityByName( "path_track" );
+          		if ( pTrack )
+          		{
+          			pTrack->KeyValue( "targetname", s_szNames[i] );
+          			pTrack->KeyValue( "target", s_szNames[( i + 1 ) % 4] );
+          			pTrack->SetAbsOrigin( pPlayer->GetAbsOrigin() + Vector( 0, 0, 220.0f ) );
+          			DispatchSpawn( pTrack );
+          			pTrack->Activate();
+          			g_SCGunshipTracks[i] = pTrack;
+          		}
+          	}
+          	SC_UpdateGunshipTracks( pPlayer );
+          }
+
+          static Vector SC_FindGroundSpawnPos( CBasePlayer *pPlayer, float flForward, float flRight, float flExtraZ )
+          {
+          	Vector vecFwd, vecRight, vecUp;
+          	pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
+          	vecFwd.z = 0.0f;
+          	if ( vecFwd.LengthSqr() < 0.01f )
+          		vecFwd = Vector( 1, 0, 0 );
+          	else
+          		vecFwd.NormalizeInPlace();
+          	vecRight.z = 0.0f;
+          	vecRight.NormalizeInPlace();
+
+          	Vector vecStart = pPlayer->GetAbsOrigin() + Vector( 0, 0, 48.0f );
+          	Vector vecTarget = vecStart + ( vecFwd * flForward ) + ( vecRight * flRight );
+
+          	trace_t trHoriz;
+          	UTIL_TraceLine( vecStart, vecTarget, MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trHoriz );
+          	Vector vecSpot = trHoriz.endpos;
+          	if ( trHoriz.fraction < 1.0f )
+          		vecSpot -= vecFwd * 32.0f;
+
+          	trace_t trDown;
+          	UTIL_TraceLine( vecSpot, vecSpot - Vector( 0, 0, 256.0f ), MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trDown );
+          	Vector vecFloor = trDown.endpos + Vector( 0, 0, 12.0f + flExtraZ );
+
+          	if ( flExtraZ > 24.0f )
+          	{
+          		trace_t trCeil;
+          		UTIL_TraceLine( trDown.endpos + Vector( 0, 0, 24.0f ), vecFloor, MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trCeil );
+          		if ( trCeil.fraction < 1.0f )
+          			vecFloor = trCeil.endpos - Vector( 0, 0, 40.0f );
+          	}
+          	return vecFloor;
+          }
+
+          static void SC_SyncSummonRelations( CBasePlayer *pPlayer )
+          {
+          	if ( !pPlayer )
+          		return;
+
+          	bool bHasAliveSummons = false;
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get();
+          		if ( !pEnt )
+          			continue;
+          		CAI_BaseNPC *pSum = pEnt->MyNPCPointer();
+          		if ( !pSum || !pSum->IsAlive() )
+          			continue;
+
+          		bHasAliveSummons = true;
+          		pSum->AddEntityRelationship( pPlayer, D_LI, 99 );
+
+          		for ( int j = 0; j < SC_MAX_SUMMON_ENTS; j++ )
+          		{
+          			CBaseEntity *pOtherSum = g_SCSummons[j].hEnt.Get();
+          			if ( pOtherSum && pOtherSum != pEnt && pOtherSum->IsAlive() )
+          				pSum->AddEntityRelationship( pOtherSum, D_LI, 99 );
+          		}
+          	}
+
+          	if ( !bHasAliveSummons )
+          		return;
+
+          	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
+          	{
+          		CAI_BaseNPC *pOther = pEnt->MyNPCPointer();
+          		if ( !pOther || !pOther->IsAlive() )
+          			continue;
+          		if ( SC_IsSummonEntity( pOther ) )
+          			continue;
+
+          		Disposition_t dispToPlayer = pOther->IRelationType( pPlayer );
+          		bool bHostileToPlayer = ( dispToPlayer == D_HT ) || ( pOther->GetEnemy() == pPlayer ) || SC_IsRecordedAttacker( pOther );
+
+          		for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          		{
+          			CBaseEntity *pSumEnt = g_SCSummons[i].hEnt.Get();
+          			if ( !pSumEnt )
+          				continue;
+          			CAI_BaseNPC *pSum = pSumEnt->MyNPCPointer();
+          			if ( !pSum || !pSum->IsAlive() )
+          				continue;
+
+          			if ( bHostileToPlayer )
+          			{
+          				pSum->AddEntityRelationship( pOther, D_HT, 99 );
+          				pOther->AddEntityRelationship( pSum, D_HT, 85 );
+
+          				if ( !pSum->GetEnemy() && ( pSum->GetAbsOrigin() - pOther->GetAbsOrigin() ).LengthSqr() < ( 2200.0f * 2200.0f ) )
+          				{
+          					pSum->UpdateEnemyMemory( pOther, pOther->GetAbsOrigin() );
+          				}
+          			}
+          			else
+          			{
+          				// Civis, rebeldes e NPCs importantes ignoram completamente as Invocacoes
+          				pSum->AddEntityRelationship( pOther, D_NU, 99 );
+          				pOther->AddEntityRelationship( pSum, D_NU, 99 );
+          				if ( pOther->GetEnemy() == pSum )
+          					pOther->SetEnemy( NULL );
+          				if ( pSum->GetEnemy() == pOther )
+          					pSum->SetEnemy( NULL );
+          			}
+          		}
+          	}
+          }
+
+          static void SC_UpdateSummonFollow( CBasePlayer *pPlayer )
+          {
+          	if ( !pPlayer )
+          		return;
+
+          	bool bHasGunship = false;
+          	Vector vecFwd, vecRight, vecUp;
+          	pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
+          	vecRight.z = 0.0f;
+          	vecRight.NormalizeInPlace();
+
+          	int iEliteIdx = 0;
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get();
+          		if ( !pEnt || !pEnt->IsAlive() )
+          			continue;
+
+          		CAI_BaseNPC *pNPC = pEnt->MyNPCPointer();
+          		if ( !pNPC )
+          			continue;
+
+          		float flDist = ( pNPC->GetAbsOrigin() - pPlayer->GetAbsOrigin() ).Length();
+
+          		if ( g_SCSummons[i].iType == 1 )
+          		{
+          			// Elite Soldiers seguem o jogador
+          			bool bShouldFollow = ( !pNPC->GetEnemy() && flDist > 230.0f ) || ( flDist > 620.0f );
+          			if ( bShouldFollow )
+          			{
+          				float flSide = ( iEliteIdx % 2 == 0 ) ? -75.0f : 75.0f;
+          				Vector vecGoal = pPlayer->GetAbsOrigin() + ( vecRight * flSide );
+          				pNPC->SetLastPosition( vecGoal );
+          				pNPC->SetSchedule( SCHED_FORCED_GO_RUN );
+          			}
+          			iEliteIdx++;
+          		}
+          		else if ( g_SCSummons[i].iType == 3 )
+          		{
+          			bHasGunship = true;
+          		}
+          		else if ( g_SCSummons[i].iType == 4 )
+          		{
+          			// Manhacks acompanham o jogador quando afastam
+          			if ( !pNPC->GetEnemy() && flDist > 290.0f )
+          			{
+          				Vector vecDir = ( pPlayer->GetAbsOrigin() + Vector( 0, 0, 75.0f ) ) - pNPC->GetAbsOrigin();
+          				vecDir.NormalizeInPlace();
+          				pNPC->ApplyAbsVelocityImpulse( vecDir * 240.0f );
+          			}
+          		}
+          	}
+
+          	if ( bHasGunship && ( pPlayer->GetAbsOrigin() - g_vecSCGunshipCenter ).Length() > 260.0f )
+          	{
+          		SC_UpdateGunshipTracks( pPlayer );
+          	}
+          }
+
+          static void SC_DissolveAllSummons( CBasePlayer *pPlayer, bool bPlaySound )
+          {
+          	bool bAnyRemoved = false;
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get();
+          		if ( pEnt )
+          		{
+          			bAnyRemoved = true;
+          			CEffectData fx;
+          			fx.m_vOrigin = pEnt->WorldSpaceCenter();
+          			fx.m_vNormal = Vector( 0, 0, 1 );
+          			DispatchEffect( "cball_explode", fx );
+
+          			if ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 )
+          			{
+          				// Strider / Gunship: desintegracao limpa sem deixar destrocos gigantes travando o mapa
+          				__DISSOLVE_CALL__
+          				pEnt->SetThink( &CBaseEntity::SUB_Remove );
+          				pEnt->SetNextThink( gpGlobals->curtime + 0.35f );
+          			}
+          			else
+          			{
+          				__DISSOLVE_CALL__
+          				if ( pEnt->IsAlive() )
+          				{
+          					CTakeDamageInfo dmg( pPlayer ? pPlayer : pEnt, pPlayer ? pPlayer : pEnt, 99999.0f, DMG_DISSOLVE );
+          					pEnt->TakeDamage( dmg );
+          				}
+          				if ( pEnt->IsAlive() )
+          				{
+          					pEnt->SetThink( &CBaseEntity::SUB_Remove );
+          					pEnt->SetNextThink( gpGlobals->curtime + 0.45f );
+          				}
+          			}
+          		}
+          		g_SCSummons[i].hEnt = NULL;
+          		g_SCSummons[i].iType = 0;
+          	}
+
+          	SC_RemoveGunshipTracks();
+          	g_iSCSummonSlotsUsed = 0;
+          	mod_sc_summon_count.SetValue( 0 );
+
+          	if ( bPlaySound && pPlayer )
+          	{
+          		pPlayer->EmitSound( bAnyRemoved ? "weapons/physcannon/energy_disintegrate4.wav" : "buttons/button10.wav" );
+          	}
+          }
+
+          static void SC_PostThinkUpdate( CBasePlayer *pPlayer )
+          {
+          	if ( !pPlayer )
+          		return;
+
+          	bool bActive = mod_super_combine.GetBool();
+
+          	if ( !bActive )
+          	{
+          		if ( g_bSCWasActive )
+          		{
+          			g_bSCWasActive = false;
+          			mod_sc_shield.SetValue( 0 );
+          			mod_sc_nvg.SetValue( 0 );
+          			SC_DissolveAllSummons( pPlayer, false );
+          		}
+          		return;
+          	}
+
+          	g_bSCWasActive = true;
+
+          	// Garantir que a lanterna normal fique desligada no Modo Super Combine
+          	if ( pPlayer->FlashlightIsOn() )
+          	{
+          		pPlayer->FlashlightTurnOff();
+          	}
+
+          	// Bloquear tiro de todas as armas enquanto o Escudo Combine estiver ativo
+          	if ( mod_sc_shield.GetBool() )
+          	{
+          		CBaseCombatWeapon *pWep = pPlayer->GetActiveWeapon();
+          		if ( pWep )
+          			pWep->ModBlockWeaponFire();
+          	}
+
+          	if ( gpGlobals->curtime >= g_flSCNextAiUpdate )
+          	{
+          		g_flSCNextAiUpdate = gpGlobals->curtime + 0.35f;
+          		SC_SyncSummonRelations( pPlayer );
+          	}
+
+          	if ( gpGlobals->curtime >= g_flSCNextFollowUpdate )
+          	{
+          		g_flSCNextFollowUpdate = gpGlobals->curtime + 1.0f;
+          		SC_UpdateSummonFollow( pPlayer );
+          	}
+          }
+
+          static void SC_SpawnSingleUnit( CBasePlayer *pPlayer, const char *szClass, const Vector &pos, const QAngle &ang, int iType )
+          {
+          	bool bOldPrecache = CBaseEntity::IsPrecacheAllowed();
+          	CBaseEntity::SetAllowPrecache( true );
+
+          	CBaseEntity *pEnt = CreateEntityByName( szClass );
+          	if ( pEnt )
+          	{
+          		if ( iType == 1 )
+          		{
+          			pEnt->KeyValue( "model", "models/combine_super_soldier.mdl" );
+          			pEnt->KeyValue( "additionalequipment", "weapon_ar2" );
+          			pEnt->KeyValue( "NumGrenades", "5" );
+          			pEnt->KeyValue( "squadname", "sc_summon_squad" );
+          			pEnt->KeyValue( "spawnflags", "8192" );
+          		}
+          		else if ( iType == 3 )
+          		{
+          			SC_CreateGunshipTracks( pPlayer );
+          			pEnt->KeyValue( "target", "sc_gs_pt_0" );
+          		}
+
+          		pEnt->SetAbsOrigin( pos );
+          		pEnt->SetAbsAngles( ang );
+          		DispatchSpawn( pEnt );
+          		pEnt->Activate();
+
+          		if ( iType == 1 )
+          		{
+          			pEnt->SetMaxHealth( 180 );
+          			pEnt->SetHealth( 180 );
+          		}
+
+          		SC_AddSummonHandle( pEnt, iType );
+
+          		CEffectData fx;
+          		fx.m_vOrigin = pos;
+          		fx.m_vNormal = Vector( 0, 0, 1 );
+          		DispatchEffect( "cball_explode", fx );
+          	}
+
+          	CBaseEntity::SetAllowPrecache( bOldPrecache );
+          }
+
+          CON_COMMAND( sc_toggle, "Liga ou desliga o Modo Super Combine" )
+          {
+          	CBasePlayer *pPlayer = UTIL_GetCommandClient();
+          	if ( !pPlayer )
+          		pPlayer = UTIL_PlayerByIndex( 1 );
+
+          	bool bNew = !mod_super_combine.GetBool();
+          	mod_super_combine.SetValue( bNew ? 1 : 0 );
+
+          	if ( bNew )
+          	{
+          		if ( pPlayer )
+          		{
+          			if ( pPlayer->FlashlightIsOn() )
+          				pPlayer->FlashlightTurnOff();
+          			pPlayer->EmitSound( "HL2Player.FlashLightOn" );
+          			ClientPrint( pPlayer, HUD_PRINTCENTER, "MODO SUPER COMBINE: ATIVADO" );
+          		}
+          	}
+          	else
+          	{
+          		mod_sc_shield.SetValue( 0 );
+          		mod_sc_nvg.SetValue( 0 );
+          		SC_DissolveAllSummons( pPlayer, false );
+          		if ( pPlayer )
+          		{
+          			pPlayer->EmitSound( "HL2Player.FlashLightOff" );
+          			ClientPrint( pPlayer, HUD_PRINTCENTER, "MODO SUPER COMBINE: DESATIVADO" );
+          		}
+          	}
+          }
+
+          CON_COMMAND( sc_shield, "Liga ou desliga o Escudo Combine" )
+          {
+          	CBasePlayer *pPlayer = UTIL_GetCommandClient();
+          	if ( !pPlayer )
+          		pPlayer = UTIL_PlayerByIndex( 1 );
+
+          	if ( !mod_super_combine.GetBool() )
+          	{
+          		if ( pPlayer )
+          		{
+          			pPlayer->EmitSound( "buttons/button10.wav" );
+          			ClientPrint( pPlayer, HUD_PRINTCENTER, "Ative o Modo Super Combine primeiro!" );
+          		}
+          		return;
+          	}
+
+          	bool bNew = !mod_sc_shield.GetBool();
+          	mod_sc_shield.SetValue( bNew ? 1 : 0 );
+          	if ( pPlayer )
+          	{
+          		pPlayer->EmitSound( bNew ? "weapons/physcannon/physcannon_claws_open.wav" : "weapons/physcannon/physcannon_claws_close.wav" );
+          		ClientPrint( pPlayer, HUD_PRINTCENTER, bNew ? "ESCUDO COMBINE: ATIVO" : "ESCUDO COMBINE: DESATIVADO" );
+          	}
+          }
+
+          CON_COMMAND( sc_summon, "Invoca aliados Combine (elite, strider, gunship, manhacks)" )
+          {
+          	CBasePlayer *pPlayer = UTIL_GetCommandClient();
+          	if ( !pPlayer )
+          		pPlayer = UTIL_PlayerByIndex( 1 );
+          	if ( !pPlayer )
+          		return;
+
+          	if ( !mod_super_combine.GetBool() )
+          	{
+          		pPlayer->EmitSound( "buttons/button10.wav" );
+          		ClientPrint( pPlayer, HUD_PRINTCENTER, "Ative o Modo Super Combine primeiro!" );
+          		return;
+          	}
+
+          	if ( g_iSCSummonSlotsUsed >= SC_MAX_SUMMON_SLOTS )
+          	{
+          		pPlayer->EmitSound( "buttons/button10.wav" );
+          		ClientPrint( pPlayer, HUD_PRINTCENTER, "Limite de 2 invocacoes atingido! Desintegre para invocar novamente." );
+          		return;
+          	}
+
+          	if ( args.ArgC() < 2 )
+          		return;
+
+          	const char *szType = args.Arg( 1 );
+          	QAngle angFace( 0.0f, pPlayer->EyeAngles().y, 0.0f );
+
+          	if ( !Q_stricmp( szType, "elite" ) )
+          	{
+          		Vector p1 = SC_FindGroundSpawnPos( pPlayer, 110.0f, -48.0f, 0.0f );
+          		Vector p2 = SC_FindGroundSpawnPos( pPlayer, 110.0f,  48.0f, 0.0f );
+          		SC_SpawnSingleUnit( pPlayer, "npc_combine_s", p1, angFace, 1 );
+          		SC_SpawnSingleUnit( pPlayer, "npc_combine_s", p2, angFace, 1 );
+          		g_iSCSummonSlotsUsed++;
+          	}
+          	else if ( !Q_stricmp( szType, "strider" ) )
+          	{
+          		Vector ps = SC_FindGroundSpawnPos( pPlayer, 260.0f, 0.0f, 180.0f );
+          		SC_SpawnSingleUnit( pPlayer, "npc_strider", ps, angFace, 2 );
+          		g_iSCSummonSlotsUsed++;
+          	}
+          	else if ( !Q_stricmp( szType, "gunship" ) )
+          	{
+          		Vector pg = SC_FindGroundSpawnPos( pPlayer, 220.0f, 0.0f, 260.0f );
+          		SC_SpawnSingleUnit( pPlayer, "npc_combinegunship", pg, angFace, 3 );
+          		g_iSCSummonSlotsUsed++;
+          	}
+          	else if ( !Q_stricmp( szType, "manhacks" ) )
+          	{
+          		const float offsets[4] = { -75.0f, -25.0f, 25.0f, 75.0f };
+          		for ( int i = 0; i < 4; i++ )
+          		{
+          			Vector pm = SC_FindGroundSpawnPos( pPlayer, 115.0f, offsets[i], 68.0f + ( i * 8.0f ) );
+          			SC_SpawnSingleUnit( pPlayer, "npc_manhack", pm, angFace, 4 );
+          		}
+          		g_iSCSummonSlotsUsed++;
+          	}
+          	else
+          	{
+          		return;
+          	}
+
+          	mod_sc_summon_count.SetValue( g_iSCSummonSlotsUsed );
+          	SC_SyncSummonRelations( pPlayer );
+          	pPlayer->EmitSound( "weapons/physcannon/energy_sing_explosion2.wav" );
+          }
+
+          CON_COMMAND( sc_unsummon, "Desintegra todas as invocacoes ativas e libera os 2 slots" )
+          {
+          	CBasePlayer *pPlayer = UTIL_GetCommandClient();
+          	if ( !pPlayer )
+          		pPlayer = UTIL_PlayerByIndex( 1 );
+
+          	SC_DissolveAllSummons( pPlayer, true );
+          	if ( pPlayer )
+          		ClientPrint( pPlayer, HUD_PRINTCENTER, "INVOCACOES DESINTEGRADAS (0/2)" );
+          }
+          """)
+          sc_server_impl = sc_server_impl.replace("__DISSOLVE_CALL__", dissolve_call)
+
+          if "CON_COMMAND( sc_toggle" not in pl_txt:
+              pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
+
+          with open(pl_path, "w", encoding="utf-8") as f:
+              f.write(pl_txt)
+          print("5/7 Super Combine (Escudo, Invocacoes, Alianca) aplicado em player.cpp.")
+
+          # =====================================================================
+          # 6) HUD AZUL-CIANO E ANIMACAO DE ABAIXAR A ARMA NO ESCUDO (CLIENT)
+          # =====================================================================
+          # 6a) Animacao procedural na arma ao ativar o Escudo
+          vm_files = [
+              "game/shared/baseviewmodel_shared.cpp",
+              "game/client/c_baseviewmodel.cpp",
+          ]
+          vm_patched = False
+          for vmf in vm_files:
+              if not os.path.exists(vmf):
+                  continue
+              with open(vmf, "r", encoding="utf-8", errors="ignore") as f:
+                  vmt = f.read()
+              m_calc = re.search(r'(void\s+(?:CBaseViewModel|C_BaseViewModel)::CalcViewModelView\s*\([^)]*\)\s*\{)', vmt)
+              if m_calc and "s_flSCShieldLerp" not in vmt:
+                  # Detectar nomes dos parametros de origin e angles na assinatura
+                  sig_text = m_calc.group(1)
+                  # Normalmente: ( CBasePlayer *owner, const Vector& eyePosition, const QAngle& eyeAngles )
+                  vm_code = textwrap.dedent(r"""
+                  #ifdef CLIENT_DLL
+                  	{
+                  		static float s_flSCShieldLerp = 0.0f;
+                  		ConVar *pSC = cvar ? cvar->FindVar( "mod_super_combine" ) : NULL;
+                  		ConVar *pSh = cvar ? cvar->FindVar( "mod_sc_shield" ) : NULL;
+                  		float flTarget = ( pSC && pSC->GetBool() && pSh && pSh->GetBool() ) ? 1.0f : 0.0f;
+                  		s_flSCShieldLerp += ( flTarget - s_flSCShieldLerp ) * clamp( gpGlobals->frametime * 10.0f, 0.0f, 1.0f );
+                  		if ( s_flSCShieldLerp > 0.01f )
+                  		{
+                  			Vector vF, vR, vU;
+                  			AngleVectors( GetLocalAngles(), &vF, &vR, &vU );
+                  			Vector vOrig = GetLocalOrigin();
+                  			QAngle qAng = GetLocalAngles();
+                  			vOrig -= vU * ( 10.5f * s_flSCShieldLerp );
+                  			vOrig += vR * ( 6.5f * s_flSCShieldLerp );
+                  			qAng.x += 18.0f * s_flSCShieldLerp;
+                  			qAng.z -= 12.0f * s_flSCShieldLerp;
+                  			SetLocalOrigin( vOrig );
+                  			SetLocalAngles( qAng );
+                  		}
+                  	}
+                  #endif
+                  """)
+                  # Inserir antes do fechamento '}' de CalcViewModelView
+                  b_start = vmt.find("{", m_calc.end() - 1)
+                  depth = 0
+                  idx = b_start
+                  while idx < len(vmt):
+                      if vmt[idx] == "{": depth += 1
+                      elif vmt[idx] == "}":
+                          depth -= 1
+                          if depth == 0:
+                              vmt = vmt[:idx] + "\n" + vm_code + "\n" + vmt[idx:]
+                              vm_patched = True
+                              break
+                      idx += 1
+                  if vm_patched:
+                      with open(vmf, "w", encoding="utf-8") as f:
+                          f.write(vmt)
+                      print("6a/7 Animacao do escudo no viewmodel aplicada em:", vmf)
+                      break
+
+          # 6b) Troca dinamica de cor do HUD (amarelo -> azul-ciano) quando Super Combine esta ativo
+          cyan_helper = textwrap.dedent(r"""
+          static bool SC_IsHudCyanActive( void )
+          {
+          	static ConVar *s_pSC = NULL;
+          	if ( !s_pSC && cvar )
+          		s_pSC = cvar->FindVar( "mod_super_combine" );
+          	return s_pSC && s_pSC->GetBool();
+          }
+          static Color SC_MapHudColor( Color c )
+          {
+          	if ( !SC_IsHudCyanActive() )
+          		return c;
+          	// Converte tons amarelos/laranja do HUD HL2 para azul-ciano (mantendo alertas vermelhos)
+          	if ( c.r() > 120 && c.g() > 85 && c.b() < 120 )
+          		return Color( 0, 222, 255, c.a() );
+          	return c;
+          }
+          """)
+
+          def inject_hud_color_swap(filepath, paint_regex, color_vars):
+              if not os.path.exists(filepath):
+                  return
+              with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+                  t = f.read()
+              if "SC_IsHudCyanActive" in t:
+                  return
+              if '#include "tier0/memdbgon.h"' in t:
+                  t = t.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + cyan_helper, 1)
+              else:
+                  t = cyan_helper + "\n" + t
+
+              # Filtrar apenas variaveis que realmente existem no arquivo ou header
+              active_vars = [v for v in color_vars if v in t]
+              scope_lines = ["struct CSCColorScope {", "\tvgui::Panel *m_pPanel;", "\tColor m_origFg;"]
+              for idx, v in enumerate(active_vars):
+                  scope_lines.append(f"\tColor *m_pV{idx}, m_origV{idx};")
+              ctor_params = ["vgui::Panel *p"] + [f"Color *pV{i}" for i in range(len(active_vars))]
+              scope_lines.append(f"\tCSCColorScope( {', '.join(ctor_params)} ) : m_pPanel(p), m_origFg(p->GetFgColor())")
+              scope_lines.append("\t{")
+              scope_lines.append("\t\tif ( SC_IsHudCyanActive() ) p->SetFgColor( SC_MapHudColor( m_origFg ) );")
+              for i in range(len(active_vars)):
+                  scope_lines.append(f"\t\tm_pV{i} = pV{i}; m_origV{i} = *pV{i};")
+                  scope_lines.append(f"\t\tif ( SC_IsHudCyanActive() ) *pV{i} = SC_MapHudColor( m_origV{i} );")
+              scope_lines.append("\t}")
+              scope_lines.append("\t~CSCColorScope()")
+              scope_lines.append("\t{")
+              scope_lines.append("\t\tm_pPanel->SetFgColor( m_origFg );")
+              for i in range(len(active_vars)):
+                  scope_lines.append(f"\t\t*m_pV{i} = m_origV{i};")
+              scope_lines.append("\t}")
+              scope_lines.append("};")
+              scope_def = "\n".join(scope_lines) + "\n"
+
+              call_args = ["this"] + [f"&{v}" for v in active_vars]
+              scope_call = f"\n\tCSCColorScope _scHudColor( {', '.join(call_args)} );\n"
+
+              t_new, n_sub = re.subn(paint_regex, lambda m: scope_def + m.group(1) + scope_call, t, count=1)
+              if n_sub > 0:
+                  with open(filepath, "w", encoding="utf-8") as f:
+                      f.write(t_new)
+                  print(f"6b/7 HUD azul-ciano aplicado em {filepath} (vars={active_vars})")
+
+          inject_hud_color_swap(
+              "game/client/hud_numericdisplay.cpp",
+              r'(void\s+CHudNumericDisplay::Paint\s*\([^)]*\)\s*\{)',
+              ["m_TextColor", "m_Ammo2Color"]
+          )
+          inject_hud_color_swap(
+              "game/client/hl2/hud_ammo.cpp",
+              r'(void\s+CHudAmmo::Paint\s*\([^)]*\)\s*\{)',
+              ["m_TextColor", "m_Ammo2Color"]
+          )
+          inject_hud_color_swap(
+              "game/client/hl2/hud_suitpower.cpp",
+              r'(void\s+CHudSuitPower::Paint\s*\([^)]*\)\s*\{)',
+              ["m_AuxPowerColor"]
+          )
+          inject_hud_color_swap(
+              "game/client/hl2/hud_weaponselection.cpp",
+              r'(void\s+CHudWeaponSelection::Paint\s*\([^)]*\)\s*\{)',
+              ["m_TextColor", "m_NumberColor", "m_SelectedFgColor", "m_SelectedBoxColor", "m_BoxColor"]
+          )
+
+          # =====================================================================
+          # 7) CLIENTE: MOD MENU + SUPER COMBINE (VISEIRA, NVG, ESCUDO, INVOCACOES,
+          #    BRACO COMBINE ELITE E 4 BOTOES SEM DUPLICACAO)
+          # =====================================================================
+          found_touch_texs = []
           for tf in glob.glob("**/touch.cpp", recursive=True):
               with open(tf, "r", encoding="utf-8", errors="ignore") as f:
                   ttxt = f.read()
-              found_tex = re.findall(r'"(vgui/touch/[^"]+)"', ttxt)
-              if found_tex:
-                  for pref in ("edit", "menu", "show_weapons", "console"):
-                      matches = [t for t in found_tex if pref in t.lower()]
-                      if matches:
-                          touch_tex = matches[0]
-                          break
-                  else:
-                      touch_tex = found_tex[0]
-              print("Arquivo touch encontrado:", tf, "| Textura selecionada:", touch_tex)
+              found_touch_texs = list(dict.fromkeys(re.findall(r'"(vgui/touch/[^"]+)"', ttxt)))
+              print("Texturas touch encontradas:", found_touch_texs[:12])
               break
+
+          def pick_tex(prefs, fallback="vgui/touch/menu"):
+              for pref in prefs:
+                  for t in found_touch_texs:
+                      if pref in t.lower():
+                          return t
+              return found_touch_texs[0] if found_touch_texs else fallback
+
+          tex_mod_menu = pick_tex(["menu", "console", "edit"])
+          tex_sc_mode  = pick_tex(["suit", "zoom", "use", "flashlight", "menu"])
+          tex_shield   = pick_tex(["crouch", "reload", "use", "edit", "menu"])
+          tex_summon   = pick_tex(["show_weapons", "weapons", "squad", "jump", "menu"])
+
+          has_get_overlay = False
+          if os.path.exists("game/client/iviewrender.h"):
+              with open("game/client/iviewrender.h", "r", encoding="utf-8", errors="ignore") as f:
+                  if "GetScreenOverlayMaterial" in f.read():
+                      has_get_overlay = True
 
           cm_path = "game/client/hl2/clientmode_hlnormal.cpp"
           with open(cm_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -105,6 +2055,12 @@ jobs:
               '#include "ienginevgui.h"',
               '#include "filesystem.h"',
               '#include "utlbuffer.h"',
+              '#include "iviewrender.h"',
+              '#include "iefx.h"',
+              '#include "dlight.h"',
+              '#include "c_baseplayer.h"',
+              '#include "materialsystem/imaterial.h"',
+              '#include "materialsystem/imaterialvar.h"',
               '#include <vgui/ISurface.h>',
               '#include <vgui/IScheme.h>',
               '#include <vgui/IVGui.h>',
@@ -123,22 +2079,42 @@ jobs:
                   cm_txt = inc_str + cm_txt
 
           if "class CModMenuFrame" not in cm_txt:
-              mod_menu_code = textwrap.dedent(r"""
+              client_all_code = textwrap.dedent(r"""
               // =========================================================================
-              // MOD MENU VGUI2 + BOTAO TOUCH UNICO (SEM DUPLICACAO)
+              // MOD MENU + MODO SUPER COMBINE (VISEIRA, NVG, ESCUDO, INVOCACOES, BRACOS)
               // =========================================================================
+              static bool SC_GetCvarBool( const char *szName )
+              {
+              	ConVar *pVar = cvar ? cvar->FindVar( szName ) : NULL;
+              	return pVar ? pVar->GetBool() : false;
+              }
+
+              static int SC_GetCvarInt( const char *szName )
+              {
+              	ConVar *pVar = cvar ? cvar->FindVar( szName ) : NULL;
+              	return pVar ? pVar->GetInt() : 0;
+              }
+
+              static float SC_GetCvarFloat( const char *szName )
+              {
+              	ConVar *pVar = cvar ? cvar->FindVar( szName ) : NULL;
+              	return pVar ? pVar->GetFloat() : 0.0f;
+              }
+
               class CModToggleButton : public vgui::Button
               {
               	DECLARE_CLASS_SIMPLE( CModToggleButton, vgui::Button );
               public:
               	bool m_bActive;
               	bool m_bIsCloseBtn;
+              	bool m_bLocked;
               	Color m_OnColor;
 
               	CModToggleButton( vgui::Panel *parent, const char *name, const char *text, vgui::Panel *target, const char *cmd, Color onColor, bool isClose = false )
               		: BaseClass( parent, name, text, target, cmd )
               		, m_bActive( false )
               		, m_bIsCloseBtn( isClose )
+              		, m_bLocked( false )
               		, m_OnColor( onColor )
               	{
               		SetPaintBackgroundEnabled( true );
@@ -167,6 +2143,11 @@ jobs:
               			bg = IsDepressed() ? Color( 130, 42, 42, 245 ) : Color( 85, 30, 30, 235 );
               			border = Color( 220, 95, 95, 255 );
               		}
+              		else if ( m_bLocked )
+              		{
+              			bg = Color( 28, 30, 36, 200 );
+              			border = Color( 75, 80, 90, 180 );
+              		}
               		else if ( m_bActive )
               		{
               			bg = m_OnColor;
@@ -187,6 +2168,9 @@ jobs:
               	}
               };
 
+              // -------------------------------------------------------------------------
+              // 1) MOD MENU (INDEPENDENTE DO SUPER COMBINE)
+              // -------------------------------------------------------------------------
               class CModMenuFrame : public vgui::Frame
               {
               	DECLARE_CLASS_SIMPLE( CModMenuFrame, vgui::Frame );
@@ -258,15 +2242,9 @@ jobs:
               		vgui::surface()->DrawOutlinedRect( 1, 1, w - 1, h - 1 );
               	}
 
-              	bool GetCvarBool( const char *szName )
-              	{
-              		ConVar *pVar = cvar ? cvar->FindVar( szName ) : NULL;
-              		return pVar ? pVar->GetBool() : false;
-              	}
-
               	void ToggleCvar( const char *szName )
               	{
-              		bool bNew = !GetCvarBool( szName );
+              		bool bNew = !SC_GetCvarBool( szName );
               		ConVar *pVar = cvar ? cvar->FindVar( szName ) : NULL;
               		if ( pVar )
               			pVar->SetValue( bNew ? 1 : 0 );
@@ -280,10 +2258,10 @@ jobs:
 
               	void RefreshButtons( void )
               	{
-              		bool bWarp  = GetCvarBool( "mod_warp_cannon" );
-              		bool bArmor = GetCvarBool( "mod_infinite_armor" );
-              		bool bAmmo  = GetCvarBool( "mod_infinite_ammo" );
-              		bool bAmmo2 = GetCvarBool( "mod_infinite_ammo2" );
+              		bool bWarp  = SC_GetCvarBool( "mod_warp_cannon" );
+              		bool bArmor = SC_GetCvarBool( "mod_infinite_armor" );
+              		bool bAmmo  = SC_GetCvarBool( "mod_infinite_ammo" );
+              		bool bAmmo2 = SC_GetCvarBool( "mod_infinite_ammo2" );
 
               		m_pBtnWarp->m_bActive  = bWarp;
               		m_pBtnArmor->m_bActive = bArmor;
@@ -335,34 +2313,193 @@ jobs:
               		SetKeyBoardInputEnabled( false );
               	}
 
-              	virtual void OnClose( void )
-              	{
-              		CloseMenu();
-              	}
+              	virtual void OnClose( void ) { CloseMenu(); }
 
               	virtual void OnCommand( const char *command )
               	{
-              		if ( !Q_stricmp( command, "toggle_warp" ) )
+              		if ( !Q_stricmp( command, "toggle_warp" ) )  { ToggleCvar( "mod_warp_cannon" ); return; }
+              		if ( !Q_stricmp( command, "toggle_armor" ) ) { ToggleCvar( "mod_infinite_armor" ); return; }
+              		if ( !Q_stricmp( command, "toggle_ammo" ) )  { ToggleCvar( "mod_infinite_ammo" ); return; }
+              		if ( !Q_stricmp( command, "toggle_ammo2" ) ) { ToggleCvar( "mod_infinite_ammo2" ); return; }
+              		if ( !Q_stricmp( command, "close_mod" ) )    { CloseMenu(); return; }
+              		BaseClass::OnCommand( command );
+              	}
+              };
+
+              // -------------------------------------------------------------------------
+              // 2) MENU DE INVOCACOES DO MODO SUPER COMBINE
+              // -------------------------------------------------------------------------
+              class CSCSummonMenuFrame : public vgui::Frame
+              {
+              	DECLARE_CLASS_SIMPLE( CSCSummonMenuFrame, vgui::Frame );
+              public:
+              	CModToggleButton *m_pBtnElites;
+              	CModToggleButton *m_pBtnStrider;
+              	CModToggleButton *m_pBtnGunship;
+              	CModToggleButton *m_pBtnManhacks;
+              	CModToggleButton *m_pBtnDissolve;
+              	CModToggleButton *m_pBtnClose;
+              	vgui::HFont m_hBtnFont;
+
+              	CSCSummonMenuFrame( vgui::VPANEL parent )
+              		: BaseClass( NULL, "SCSummonMenuFrame" )
+              		, m_hBtnFont( vgui::INVALID_FONT )
+              	{
+              		SetParent( parent );
+              		SetTitle( "INVOCACOES COMBINE (0/2)", true );
+              		SetSizeable( false );
+              		SetMoveable( true );
+              		SetCloseButtonVisible( true );
+              		SetMinimizeButtonVisible( false );
+              		SetMaximizeButtonVisible( false );
+              		SetMenuButtonVisible( false );
+              		SetDeleteSelfOnClose( false );
+              		SetProportional( false );
+              		SetScheme( "ClientScheme" );
+
+              		m_pBtnElites   = new CModToggleButton( this, "BtnElites",   "2 Elite Soldiers",       this, "sum_elite",    Color( 16, 120, 210, 242 ) );
+              		m_pBtnStrider  = new CModToggleButton( this, "BtnStrider",  "1 Strider",              this, "sum_strider",  Color( 16, 120, 210, 242 ) );
+              		m_pBtnGunship  = new CModToggleButton( this, "BtnGunship",  "1 Gunship",              this, "sum_gunship",  Color( 16, 120, 210, 242 ) );
+              		m_pBtnManhacks = new CModToggleButton( this, "BtnManhacks", "4 Manhacks",             this, "sum_manhacks", Color( 16, 120, 210, 242 ) );
+              		m_pBtnDissolve = new CModToggleButton( this, "BtnDissolve", "Desintegrar Invocacoes", this, "sum_dissolve", Color( 190, 95, 22, 242 ) );
+              		m_pBtnClose    = new CModToggleButton( this, "BtnClose",    "FECHAR",                 this, "sum_close",    Color( 85, 30, 30, 235 ), true );
+
+              		SetVisible( false );
+              		SetMouseInputEnabled( false );
+              		SetKeyBoardInputEnabled( false );
+              	}
+
+              	virtual void ApplySchemeSettings( vgui::IScheme *pScheme )
+              	{
+              		BaseClass::ApplySchemeSettings( pScheme );
+              		SetBgColor( Color( 10, 18, 28, 240 ) );
+
+              		m_hBtnFont = pScheme->GetFont( "Trebuchet24", true );
+              		if ( !m_hBtnFont ) m_hBtnFont = pScheme->GetFont( "HudHintTextLarge", true );
+              		if ( !m_hBtnFont ) m_hBtnFont = pScheme->GetFont( "DefaultLarge", true );
+              		if ( !m_hBtnFont ) m_hBtnFont = pScheme->GetFont( "Default", true );
+
+              		if ( m_hBtnFont )
               		{
-              			ToggleCvar( "mod_warp_cannon" );
+              			m_pBtnElites->SetFont( m_hBtnFont );
+              			m_pBtnStrider->SetFont( m_hBtnFont );
+              			m_pBtnGunship->SetFont( m_hBtnFont );
+              			m_pBtnManhacks->SetFont( m_hBtnFont );
+              			m_pBtnDissolve->SetFont( m_hBtnFont );
+              			m_pBtnClose->SetFont( m_hBtnFont );
+              		}
+              	}
+
+              	virtual void PaintBackground( void )
+              	{
+              		int w, h;
+              		GetSize( w, h );
+
+              		vgui::surface()->DrawSetColor( Color( 10, 18, 28, 242 ) );
+              		vgui::surface()->DrawFilledRect( 0, 0, w, h );
+
+              		vgui::surface()->DrawSetColor( Color( 0, 220, 255, 240 ) );
+              		vgui::surface()->DrawOutlinedRect( 0, 0, w, h );
+              		vgui::surface()->DrawOutlinedRect( 1, 1, w - 1, h - 1 );
+              	}
+
+              	void RefreshState( void )
+              	{
+              		int iCount = SC_GetCvarInt( "mod_sc_summon_count" );
+              		bool bFull = ( iCount >= 2 );
+
+              		char szTitle[64];
+              		Q_snprintf( szTitle, sizeof(szTitle), "INVOCACOES COMBINE (%d/2)", iCount );
+              		SetTitle( szTitle, true );
+
+              		m_pBtnElites->m_bActive   = !bFull;
+              		m_pBtnStrider->m_bActive  = !bFull;
+              		m_pBtnGunship->m_bActive  = !bFull;
+              		m_pBtnManhacks->m_bActive = !bFull;
+
+              		m_pBtnElites->m_bLocked   = bFull;
+              		m_pBtnStrider->m_bLocked  = bFull;
+              		m_pBtnGunship->m_bLocked  = bFull;
+              		m_pBtnManhacks->m_bLocked = bFull;
+
+              		m_pBtnDissolve->m_bActive = ( iCount > 0 );
+              	}
+
+              	void UpdateLayout( void )
+              	{
+              		int sw, sh;
+              		vgui::surface()->GetScreenSize( sw, sh );
+
+              		int fw = clamp( (int)( sh * 0.84f ), 330, sw - 36 );
+              		int fh = clamp( (int)( sh * 0.90f ), 320, sh - 20 );
+              		SetBounds( ( sw - fw ) / 2, ( sh - fh ) / 2, fw, fh );
+
+              		int padX = clamp( fw / 14, 14, 34 );
+              		int topY = clamp( fh / 9, 32, 52 );
+              		int gapY = clamp( fh / 42, 5, 12 );
+              		int btnW = fw - ( padX * 2 );
+              		int btnH = ( fh - topY - ( gapY * 7 ) ) / 6;
+
+              		m_pBtnElites->SetBounds(   padX, topY + ( btnH + gapY ) * 0, btnW, btnH );
+              		m_pBtnStrider->SetBounds(  padX, topY + ( btnH + gapY ) * 1, btnW, btnH );
+              		m_pBtnGunship->SetBounds(  padX, topY + ( btnH + gapY ) * 2, btnW, btnH );
+              		m_pBtnManhacks->SetBounds( padX, topY + ( btnH + gapY ) * 3, btnW, btnH );
+              		m_pBtnDissolve->SetBounds( padX, topY + ( btnH + gapY ) * 4, btnW, btnH );
+              		m_pBtnClose->SetBounds(    padX, topY + ( btnH + gapY ) * 5, btnW, btnH );
+              	}
+
+              	void OpenMenu( void )
+              	{
+              		UpdateLayout();
+              		RefreshState();
+              		MakePopup();
+              		SetMouseInputEnabled( true );
+              		SetKeyBoardInputEnabled( false );
+              		Activate();
+              	}
+
+              	void CloseMenu( void )
+              	{
+              		SetVisible( false );
+              		SetMouseInputEnabled( false );
+              		SetKeyBoardInputEnabled( false );
+              	}
+
+              	virtual void OnClose( void ) { CloseMenu(); }
+
+              	virtual void OnCommand( const char *command )
+              	{
+              		if ( !Q_stricmp( command, "sum_elite" ) )
+              		{
+              			engine->ClientCmd_Unrestricted( "sc_summon elite\n" );
+              			CloseMenu();
               			return;
               		}
-              		if ( !Q_stricmp( command, "toggle_armor" ) )
+              		if ( !Q_stricmp( command, "sum_strider" ) )
               		{
-              			ToggleCvar( "mod_infinite_armor" );
+              			engine->ClientCmd_Unrestricted( "sc_summon strider\n" );
+              			CloseMenu();
               			return;
               		}
-              		if ( !Q_stricmp( command, "toggle_ammo" ) )
+              		if ( !Q_stricmp( command, "sum_gunship" ) )
               		{
-              			ToggleCvar( "mod_infinite_ammo" );
+              			engine->ClientCmd_Unrestricted( "sc_summon gunship\n" );
+              			CloseMenu();
               			return;
               		}
-              		if ( !Q_stricmp( command, "toggle_ammo2" ) )
+              		if ( !Q_stricmp( command, "sum_manhacks" ) )
               		{
-              			ToggleCvar( "mod_infinite_ammo2" );
+              			engine->ClientCmd_Unrestricted( "sc_summon manhacks\n" );
+              			CloseMenu();
               			return;
               		}
-              		if ( !Q_stricmp( command, "close_mod" ) )
+              		if ( !Q_stricmp( command, "sum_dissolve" ) )
+              		{
+              			engine->ClientCmd_Unrestricted( "sc_unsummon\n" );
+              			CloseMenu();
+              			return;
+              		}
+              		if ( !Q_stricmp( command, "sum_close" ) )
               		{
               			CloseMenu();
               			return;
@@ -371,11 +2508,240 @@ jobs:
               	}
               };
 
-              static CModMenuFrame *g_pModMenuFrame = NULL;
-              static bool g_bModTouchButtonAdded = false;
-              static ConVar mod_menu_btn_fixed( "mod_menu_btn_fixed", "0", FCVAR_ARCHIVE, "Evita duplicar o botao do Mod Menu ao reiniciar" );
+              // -------------------------------------------------------------------------
+              // 3) OVERLAY DE VISAO NOTURNA E ESCUDO COMBINE CHARGER (SEM INTERFERIR NO TOQUE)
+              // -------------------------------------------------------------------------
+              class CSCOverlayPanel : public vgui::Panel
+              {
+              	DECLARE_CLASS_SIMPLE( CSCOverlayPanel, vgui::Panel );
+              public:
+              	int m_iShieldTexId;
 
-              static bool ModButtonExistsInTouchCfg( void )
+              	CSCOverlayPanel( vgui::VPANEL parent )
+              		: BaseClass( NULL, "SCOverlayPanel" )
+              		, m_iShieldTexId( -1 )
+              	{
+              		SetParent( parent );
+              		SetPaintBackgroundEnabled( false );
+              		SetPaintBorderEnabled( false );
+              		SetMouseInputEnabled( false );
+              		SetKeyBoardInputEnabled( false );
+              		SetZPos( -100 );
+              		SetVisible( false );
+              	}
+
+              	void EnsureShieldTexture( void )
+              	{
+              		if ( m_iShieldTexId != -1 )
+              			return;
+              		m_iShieldTexId = vgui::surface()->CreateNewTextureID();
+              		vgui::surface()->DrawSetTextureFile( m_iShieldTexId, "effects/combineshield/comshieldwall2", true, false );
+              	}
+
+              	virtual void Paint( void )
+              	{
+              		if ( !SC_GetCvarBool( "mod_super_combine" ) )
+              			return;
+
+              		int sw, sh;
+              		vgui::surface()->GetScreenSize( sw, sh );
+              		SetBounds( 0, 0, sw, sh );
+
+              		bool bNvg = SC_GetCvarBool( "mod_sc_nvg" );
+              		bool bShield = SC_GetCvarBool( "mod_sc_shield" );
+
+              		// Visao Noturna azul-clara suave e limpa
+              		if ( bNvg )
+              		{
+              			vgui::surface()->DrawSetColor( Color( 48, 185, 255, 24 ) );
+              			vgui::surface()->DrawFilledRect( 0, 0, sw, sh );
+
+              			// Cantoneiras taticas discretas de NVG
+              			int m = clamp( sh / 24, 14, 28 );
+              			int len = clamp( sh / 14, 24, 48 );
+              			vgui::surface()->DrawSetColor( Color( 110, 235, 255, 115 ) );
+              			vgui::surface()->DrawFilledRect( m, m, m + len, m + 3 );
+              			vgui::surface()->DrawFilledRect( m, m, m + 3, m + len );
+              			vgui::surface()->DrawFilledRect( sw - m - len, m, sw - m, m + 3 );
+              			vgui::surface()->DrawFilledRect( sw - m - 3, m, sw - m, m + len );
+              		}
+
+              		// Escudo Combine Charger holografico frontal
+              		if ( bShield )
+              		{
+              			EnsureShieldTexture();
+
+              			float flHitAge = gpGlobals->curtime - SC_GetCvarFloat( "mod_sc_shield_hit" );
+              			float flHitPulse = ( flHitAge >= 0.0f && flHitAge < 0.25f ) ? ( 1.0f - ( flHitAge / 0.25f ) ) : 0.0f;
+              			float flWave = 0.5f + 0.5f * sinf( gpGlobals->curtime * 4.5f );
+
+              			int x0 = (int)( sw * 0.14f );
+              			int x1 = (int)( sw * 0.86f );
+              			int y0 = (int)( sh * 0.20f );
+              			int y1 = (int)( sh * 0.94f );
+
+              			// Campo energetico translucido central (nao cega a mira)
+              			int iFillAlpha = 26 + (int)( flWave * 10.0f ) + (int)( flHitPulse * 65.0f );
+              			vgui::surface()->DrawSetColor( Color( 0, 190 + (int)( flHitPulse * 65.0f ), 255, clamp( iFillAlpha, 18, 125 ) ) );
+              			vgui::surface()->DrawFilledRect( x0, y0, x1, y1 );
+
+              			// Textura nativa de barreira Combine se disponivel
+              			if ( m_iShieldTexId != -1 && vgui::surface()->IsTextureIDValid( m_iShieldTexId ) )
+              			{
+              				vgui::surface()->DrawSetTexture( m_iShieldTexId );
+              				vgui::surface()->DrawSetColor( Color( 90, 225, 255, 34 + (int)( flHitPulse * 55.0f ) ) );
+              				vgui::surface()->DrawTexturedRect( x0, y0, x1, y1 );
+              			}
+
+              			// Scanlines energeticas sutis descendo pela barreira
+              			int iScanOffset = (int)( gpGlobals->curtime * 65.0f ) % 28;
+              			vgui::surface()->DrawSetColor( Color( 125, 240, 255, 22 + (int)( flHitPulse * 40.0f ) ) );
+              			for ( int sy = y0 + iScanOffset; sy < y1; sy += 28 )
+              			{
+              				vgui::surface()->DrawFilledRect( x0 + 6, sy, x1 - 6, sy + 2 );
+              			}
+
+              			// Borda luminosa energetica do escudo
+              			int iEdgeAlpha = 185 + (int)( flHitPulse * 70.0f );
+              			vgui::surface()->DrawSetColor( Color( 70, 235, 255, iEdgeAlpha ) );
+              			for ( int b = 0; b < 4; b++ )
+              			{
+              				vgui::surface()->DrawOutlinedRect( x0 + b, y0 + b, x1 - b, y1 - b );
+              			}
+
+              			// Emissor metalico esquerdo (estilo braco do Combine Charger)
+              			int emW = clamp( sw / 28, 18, 42 );
+              			int emY0 = (int)( sh * 0.42f );
+              			int emY1 = (int)( sh * 0.78f );
+              			vgui::surface()->DrawSetColor( Color( 32, 40, 52, 230 ) );
+              			vgui::surface()->DrawFilledRect( x0 - emW / 2, emY0, x0 + emW / 2, emY1 );
+              			vgui::surface()->DrawSetColor( Color( 0, 235, 255, 255 ) );
+              			vgui::surface()->DrawOutlinedRect( x0 - emW / 2, emY0, x0 + emW / 2, emY1 );
+              			vgui::surface()->DrawFilledRect( x0 - 3, emY0 + 12, x0 + 3, emY1 - 12 );
+              		}
+              	}
+              };
+
+              static CModMenuFrame *g_pModMenuFrame = NULL;
+              static CSCSummonMenuFrame *g_pSCSummonFrame = NULL;
+              static CSCOverlayPanel *g_pSCOverlay = NULL;
+              static bool g_bAllTouchBtnsChecked = false;
+              static bool g_bSCVisorApplied = false;
+              static bool g_bSCArmMatApplied = false;
+              static bool g_bSCArmOrigSaved = false;
+              static float g_flOrigHandColor[3] = { 1.0f, 1.0f, 1.0f };
+              static float g_flOrigHandEnv[3] = { 1.0f, 1.0f, 1.0f };
+              static ConVar mod_sc_btns_v1( "mod_sc_btns_v1", "0", FCVAR_ARCHIVE, "Controla criacao unica dos 4 botoes sem duplicacao" );
+
+              static void SC_ApplyCombineArmMaterial( bool bEnable )
+              {
+              	if ( !materials )
+              		return;
+
+              	IMaterial *pHand = materials->FindMaterial( "models/weapons/v_hand/v_hand_sheet", TEXTURE_GROUP_MODEL, false );
+              	if ( !pHand || pHand->IsErrorMaterial() )
+              		return;
+
+              	bool bFoundColor = false;
+              	bool bFoundEnv = false;
+              	IMaterialVar *pColorVar = pHand->FindVar( "$color2", &bFoundColor, false );
+              	if ( !bFoundColor || !pColorVar )
+              		pColorVar = pHand->FindVar( "$color", &bFoundColor, false );
+              	IMaterialVar *pEnvVar = pHand->FindVar( "$envmaptint", &bFoundEnv, false );
+
+              	if ( bEnable && !g_bSCArmMatApplied )
+              	{
+              		if ( !g_bSCArmOrigSaved )
+              		{
+              			g_bSCArmOrigSaved = true;
+              			if ( bFoundColor && pColorVar )
+              				pColorVar->GetVecValue( g_flOrigHandColor, 3 );
+              			if ( bFoundEnv && pEnvVar )
+              				pEnvVar->GetVecValue( g_flOrigHandEnv, 3 );
+              		}
+              		if ( bFoundColor && pColorVar )
+              			pColorVar->SetVecValue( 0.56f, 0.80f, 1.18f );
+              		if ( bFoundEnv && pEnvVar )
+              			pEnvVar->SetVecValue( 0.85f, 1.08f, 1.32f );
+              		g_bSCArmMatApplied = true;
+              	}
+              	else if ( !bEnable && g_bSCArmMatApplied )
+              	{
+              		if ( bFoundColor && pColorVar )
+              			pColorVar->SetVecValue( g_flOrigHandColor[0], g_flOrigHandColor[1], g_flOrigHandColor[2] );
+              		if ( bFoundEnv && pEnvVar )
+              			pEnvVar->SetVecValue( g_flOrigHandEnv[0], g_flOrigHandEnv[1], g_flOrigHandEnv[2] );
+              		g_bSCArmMatApplied = false;
+              	}
+              }
+
+              static void SC_UpdateVisorOverlay( bool bEnable )
+              {
+              	if ( !view || !materials )
+              		return;
+
+              	if ( bEnable )
+              	{
+              		IMaterial *pVisor = materials->FindMaterial( "effects/combine_binocoverlay", TEXTURE_GROUP_CLIENT_EFFECTS, false );
+              		if ( pVisor && !pVisor->IsErrorMaterial() )
+              		{
+              			__VISOR_APPLY_CHECK__
+              			view->SetScreenOverlayMaterial( pVisor );
+              			g_bSCVisorApplied = true;
+              		}
+              	}
+              	else if ( g_bSCVisorApplied )
+              	{
+              		view->SetScreenOverlayMaterial( NULL );
+              		g_bSCVisorApplied = false;
+              	}
+              }
+
+              static void SC_UpdateNightVisionLights( void )
+              {
+              	if ( !effects )
+              		return;
+
+              	C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
+              	if ( !pLocal )
+              		return;
+
+              	Vector vecEye = pLocal->EyePosition();
+              	Vector vecFwd;
+              	AngleVectors( pLocal->EyeAngles(), &vecFwd );
+
+              	dlight_t *dlNear = effects->CL_AllocDlight( 5456641 );
+              	if ( dlNear )
+              	{
+              		dlNear->origin = vecEye;
+              		dlNear->color.r = 155;
+              		dlNear->color.g = 225;
+              		dlNear->color.b = 255;
+              		dlNear->color.exponent = 2;
+              		dlNear->radius = 780.0f;
+              		dlNear->die = gpGlobals->curtime + 0.12f;
+              		dlNear->decay = 0.0f;
+              	}
+
+              	trace_t tr;
+              	UTIL_TraceLine( vecEye, vecEye + ( vecFwd * 460.0f ), MASK_SOLID_BRUSHONLY, pLocal, COLLISION_GROUP_NONE, &tr );
+              	Vector vecFar = tr.endpos - ( vecFwd * 32.0f );
+
+              	dlight_t *dlFar = effects->CL_AllocDlight( 5456642 );
+              	if ( dlFar )
+              	{
+              		dlFar->origin = vecFar;
+              		dlFar->color.r = 145;
+              		dlFar->color.g = 220;
+              		dlFar->color.b = 255;
+              		dlFar->color.exponent = 2;
+              		dlFar->radius = 640.0f;
+              		dlFar->die = gpGlobals->curtime + 0.12f;
+              		dlFar->decay = 0.0f;
+              	}
+              }
+
+              static bool SC_ButtonExistsInTouchCfg( const char *szBtnName )
               {
               	if ( !filesystem )
               		return false;
@@ -403,51 +2769,82 @@ jobs:
 
               	buf.PutChar( '\0' );
               	const char *pText = (const char *)buf.Base();
-              	return ( pText && Q_stristr( pText, "mod_menu" ) != NULL );
+              	return ( pText && Q_stristr( pText, szBtnName ) != NULL );
               }
 
-              static void SaveModButtonConfig( void )
+              static void SC_SaveTouchConfig( void )
               {
               	if ( cvar && cvar->FindCommand( "touch_writeconfig" ) )
               		engine->ClientCmd_Unrestricted( "touch_writeconfig\n" );
               	engine->ClientCmd_Unrestricted( "host_writeconfig\n" );
               }
 
-              static void ResetAndCreateSingleModButton( void )
+              static void SC_ResetAndCreateAllButtons( void )
               {
-              	for ( int i = 0; i < 16; i++ )
-              		engine->ClientCmd_Unrestricted( "touch_removebutton mod_menu\n" );
+              	static const char *s_szBtns[4] = { "mod_menu", "sc_toggle", "sc_shield", "sc_summon_menu" };
+              	for ( int b = 0; b < 4; b++ )
+              	{
+              		for ( int i = 0; i < 10; i++ )
+              		{
+              			char szRem[96];
+              			Q_snprintf( szRem, sizeof(szRem), "touch_removebutton %s\n", s_szBtns[b] );
+              			engine->ClientCmd_Unrestricted( szRem );
+              		}
+              	}
 
-              	engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__MOD_TOUCH_TEX__\" \"mod_menu\" 0.57 0.015 0.64 0.135 0 195 255 230\n" );
-              	mod_menu_btn_fixed.SetValue( 1 );
-              	SaveModButtonConfig();
+              	engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__TEX_MOD_MENU__\" \"mod_menu\" 0.51 0.015 0.57 0.125 0 195 255 230\n" );
+              	engine->ClientCmd_Unrestricted( "touch_addbutton sc_toggle \"__TEX_SC_MODE__\" \"sc_toggle\" 0.58 0.015 0.64 0.125 60 155 255 240\n" );
+              	engine->ClientCmd_Unrestricted( "touch_addbutton sc_shield \"__TEX_SHIELD__\" \"sc_shield\" 0.65 0.015 0.71 0.125 0 235 215 240\n" );
+              	engine->ClientCmd_Unrestricted( "touch_addbutton sc_summon_menu \"__TEX_SUMMON__\" \"sc_summon_menu\" 0.33 0.015 0.39 0.125 130 140 255 240\n" );
+
+              	mod_sc_btns_v1.SetValue( 1 );
+              	SC_SaveTouchConfig();
               }
 
-              static void EnsureModTouchButton( void )
+              static void SC_EnsureAllTouchButtons( void )
               {
-              	if ( g_bModTouchButtonAdded )
+              	if ( g_bAllTouchBtnsChecked )
               		return;
-              	g_bModTouchButtonAdded = true;
+              	g_bAllTouchBtnsChecked = true;
 
-              	if ( !mod_menu_btn_fixed.GetBool() )
+              	if ( !mod_sc_btns_v1.GetBool() )
               	{
-              		ResetAndCreateSingleModButton();
+              		SC_ResetAndCreateAllButtons();
               		return;
               	}
 
-              	if ( !ModButtonExistsInTouchCfg() )
+              	bool bAnyAdded = false;
+              	if ( !SC_ButtonExistsInTouchCfg( "mod_menu" ) )
               	{
-              		engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__MOD_TOUCH_TEX__\" \"mod_menu\" 0.57 0.015 0.64 0.135 0 195 255 230\n" );
-              		SaveModButtonConfig();
+              		engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__TEX_MOD_MENU__\" \"mod_menu\" 0.51 0.015 0.57 0.125 0 195 255 230\n" );
+              		bAnyAdded = true;
               	}
+              	if ( !SC_ButtonExistsInTouchCfg( "sc_toggle" ) )
+              	{
+              		engine->ClientCmd_Unrestricted( "touch_addbutton sc_toggle \"__TEX_SC_MODE__\" \"sc_toggle\" 0.58 0.015 0.64 0.125 60 155 255 240\n" );
+              		bAnyAdded = true;
+              	}
+              	if ( !SC_ButtonExistsInTouchCfg( "sc_shield" ) )
+              	{
+              		engine->ClientCmd_Unrestricted( "touch_addbutton sc_shield \"__TEX_SHIELD__\" \"sc_shield\" 0.65 0.015 0.71 0.125 0 235 215 240\n" );
+              		bAnyAdded = true;
+              	}
+              	if ( !SC_ButtonExistsInTouchCfg( "sc_summon_menu" ) )
+              	{
+              		engine->ClientCmd_Unrestricted( "touch_addbutton sc_summon_menu \"__TEX_SUMMON__\" \"sc_summon_menu\" 0.33 0.015 0.39 0.125 130 140 255 240\n" );
+              		bAnyAdded = true;
+              	}
+
+              	if ( bAnyAdded )
+              		SC_SaveTouchConfig();
               }
 
-              CON_COMMAND( mod_menu_resetbtn, "Remove copias duplicadas e recria um unico botao do Mod Menu" )
+              CON_COMMAND( sc_resetbtns, "Remove duplicatas e recria os 4 botoes (Mod Menu + Super Combine)" )
               {
-              	ResetAndCreateSingleModButton();
+              	SC_ResetAndCreateAllButtons();
               }
 
-              CON_COMMAND( mod_menu, "Abre ou fecha o menu de mods" )
+              CON_COMMAND( mod_menu, "Abre ou fecha o Mod Menu" )
               {
               	if ( !g_pModMenuFrame )
               	{
@@ -461,32 +2858,100 @@ jobs:
               		g_pModMenuFrame->OpenMenu();
               }
 
-              class CModMenuGameSystem : public CAutoGameSystem
+              CON_COMMAND( sc_summon_menu, "Abre ou fecha o menu de Invocacoes Combine" )
+              {
+              	if ( !SC_GetCvarBool( "mod_super_combine" ) )
+              	{
+              		vgui::surface()->PlaySound( "buttons/button10.wav" );
+              		return;
+              	}
+
+              	if ( !g_pSCSummonFrame )
+              	{
+              		vgui::VPANEL parent = enginevgui->GetPanel( PANEL_CLIENTDLL );
+              		g_pSCSummonFrame = new CSCSummonMenuFrame( parent );
+              	}
+
+              	if ( g_pSCSummonFrame->IsVisible() )
+              		g_pSCSummonFrame->CloseMenu();
+              	else
+              		g_pSCSummonFrame->OpenMenu();
+              }
+
+              class CModMenuGameSystem : public CAutoGameSystemPerFrame
               {
               public:
-              	CModMenuGameSystem() : CAutoGameSystem( "ModMenuGameSystem" ) {}
+              	CModMenuGameSystem() : CAutoGameSystemPerFrame( "ModMenuGameSystem" ) {}
 
               	virtual void LevelInitPostEntity( void )
               	{
-              		EnsureModTouchButton();
+              		SC_EnsureAllTouchButtons();
+              		if ( !g_pSCOverlay )
+              		{
+              			vgui::VPANEL parent = enginevgui->GetPanel( PANEL_CLIENTDLL );
+              			g_pSCOverlay = new CSCOverlayPanel( parent );
+              		}
               	}
 
               	virtual void LevelShutdownPreEntity( void )
               	{
               		if ( g_pModMenuFrame && g_pModMenuFrame->IsVisible() )
               			g_pModMenuFrame->CloseMenu();
+              		if ( g_pSCSummonFrame && g_pSCSummonFrame->IsVisible() )
+              			g_pSCSummonFrame->CloseMenu();
+              		if ( g_pSCOverlay )
+              			g_pSCOverlay->SetVisible( false );
+              		SC_UpdateVisorOverlay( false );
+              		SC_ApplyCombineArmMaterial( false );
+              	}
+
+              	virtual void Update( float frametime )
+              	{
+              		bool bSuper = SC_GetCvarBool( "mod_super_combine" );
+              		bool bNvg = bSuper && SC_GetCvarBool( "mod_sc_nvg" );
+              		bool bShield = bSuper && SC_GetCvarBool( "mod_sc_shield" );
+
+              		SC_UpdateVisorOverlay( bSuper );
+              		SC_ApplyCombineArmMaterial( bSuper );
+
+              		if ( bNvg )
+              			SC_UpdateNightVisionLights();
+
+              		if ( !bSuper && g_pSCSummonFrame && g_pSCSummonFrame->IsVisible() )
+              			g_pSCSummonFrame->CloseMenu();
+
+              		if ( g_pSCOverlay )
+              		{
+              			bool bShowOverlay = ( bNvg || bShield );
+              			if ( g_pSCOverlay->IsVisible() != bShowOverlay )
+              				g_pSCOverlay->SetVisible( bShowOverlay );
+              		}
               	}
               };
               static CModMenuGameSystem g_ModMenuGameSystem;
               """)
-              mod_menu_code = mod_menu_code.replace("__MOD_TOUCH_TEX__", touch_tex)
-              cm_txt = cm_txt.rstrip() + "\n\n" + mod_menu_code + "\n"
+
+              visor_check = (
+                  "if ( view->GetScreenOverlayMaterial() != pVisor )"
+                  if has_get_overlay
+                  else "if ( !g_bSCVisorApplied )"
+              )
+              client_all_code = (
+                  client_all_code
+                  .replace("__VISOR_APPLY_CHECK__", visor_check)
+                  .replace("__TEX_MOD_MENU__", tex_mod_menu)
+                  .replace("__TEX_SC_MODE__", tex_sc_mode)
+                  .replace("__TEX_SHIELD__", tex_shield)
+                  .replace("__TEX_SUMMON__", tex_summon)
+              )
+
+              cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("Botao unico (sem duplicacao) aplicado em clientmode_hlnormal.cpp.")
+          print("7/7 Cliente completo aplicado (Mod Menu + Super Combine + 4 botoes).")
           PYEOF
 
-      - name: Compilar apenas libclient.so (rapido)
+      - name: Compilar libserver.so e libclient.so
         run: |
           export ANDROID_NDK_HOME="$HOME/android-ndk-r19c"
           export ANDROID_NDK="$HOME/android-ndk-r19c"
@@ -495,24 +2960,24 @@ jobs:
 
           CLIENT_TARGET=$(python3 ./waf list 2>/dev/null | tr -d "' " | grep -E '(^|/)client(_hl2)?$' | head -n 1 || true)
           [ -z "$CLIENT_TARGET" ] && CLIENT_TARGET="client"
-          echo "Compilando alvo: $CLIENT_TARGET"
+          echo "Compilando alvos: server,$CLIENT_TARGET"
 
-          python3 ./waf build -j$(nproc) --targets="$CLIENT_TARGET"
+          python3 ./waf build -j$(nproc) --targets="server,$CLIENT_TARGET"
 
           mkdir -p out_libs
-          find build -type f -name "libclient.so" -exec cp -f {} out_libs/ \;
+          find build -type f \( -name "libserver.so" -o -name "libclient.so" \) -exec cp -f {} out_libs/ \;
 
           if [ "${{ inputs.arch }}" = "aarch64" ]; then
             STRIP_BIN="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/aarch64-linux-android/bin/strip"
           else
             STRIP_BIN="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/arm-linux-androideabi/bin/strip"
           fi
-          "$STRIP_BIN" --strip-unneeded out_libs/libclient.so || true
+          "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libclient.so corrigido
+      - name: Salvar libserver.so e libclient.so (Super Combine)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-mod-menu-fixbtn-${{ inputs.arch }}
+          name: hl2-super-combine-${{ inputs.arch }}
           if-no-files-found: error
-          path: out_libs/libclient.so
+          path: out_libs/*.so
