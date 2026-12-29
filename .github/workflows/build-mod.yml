@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V11 (IA Combate Elites)
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V12 (Reset Menu + Persistencia Invocacoes)
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -176,7 +176,7 @@ jobs:
           )
 
           warp_defines = textwrap.dedent(r"""
-          ConVar mod_warp_cannon( "mod_warp_cannon", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Ativa o Warp Cannon no tiro secundario da AR2" );
+          ConVar mod_warp_cannon( "mod_warp_cannon", "0", FCVAR_REPLICATED, "Ativa o Warp Cannon no tiro secundario da AR2" );
           extern ConVar mod_super_combine;
           extern ConVar mod_sc_shield;
 
@@ -468,8 +468,8 @@ jobs:
               bcc_txt = f.read()
           if "ConVar mod_infinite_ammo" not in bcc_txt:
               ammo_cvars = textwrap.dedent(r"""
-              ConVar mod_infinite_ammo( "mod_infinite_ammo", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Municao infinita sem recarregar" );
-              ConVar mod_infinite_ammo2( "mod_infinite_ammo2", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Apenas reserva infinita" );
+              ConVar mod_infinite_ammo( "mod_infinite_ammo", "0", FCVAR_REPLICATED, "Municao infinita sem recarregar" );
+              ConVar mod_infinite_ammo2( "mod_infinite_ammo2", "0", FCVAR_REPLICATED, "Apenas reserva infinita" );
               """)
               bcc_txt = bcc_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + ammo_cvars, 1) if '#include "tier0/memdbgon.h"' in bcc_txt else ammo_cvars + bcc_txt
           bcc_txt = re.sub(r'(void\s+CBaseCombatCharacter::RemoveAmmo\s*\([^)]*\)\s*\{)', r'\1\n\tif ( IsPlayer() && ( mod_infinite_ammo.GetBool() || mod_infinite_ammo2.GetBool() ) ) return;\n', bcc_txt)
@@ -640,7 +640,7 @@ jobs:
               dissolve_inc = os.path.basename(dp)
               break
 
-          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', '#include "engine/IEngineSound.h"', f'#include "{sprite_inc}"']
+          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', '#include "engine/IEngineSound.h"', '#include "igamesystem.h"', f'#include "{sprite_inc}"']
           if dissolve_inc:
               pl_needed_inc.append(f'#include "{dissolve_inc}"')
           missing_pl_inc = [inc for inc in pl_needed_inc if inc not in pl_txt]
@@ -650,7 +650,7 @@ jobs:
 
           if "ConVar mod_super_combine" not in pl_txt:
               pl_cvars = textwrap.dedent(r"""
-              ConVar mod_infinite_armor( "mod_infinite_armor", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Impede o Suit de diminuir ao tomar dano" );
+              ConVar mod_infinite_armor( "mod_infinite_armor", "0", FCVAR_REPLICATED, "Impede o Suit de diminuir ao tomar dano" );
               ConVar mod_super_combine( "mod_super_combine", "0", FCVAR_REPLICATED, "Ativa o Modo Super Combine" );
               ConVar mod_sc_shield( "mod_sc_shield", "0", FCVAR_REPLICATED, "Ativa o Escudo frontal Combine" );
               ConVar mod_sc_nvg( "mod_sc_nvg", "0", FCVAR_REPLICATED, "Ativa a Visao Noturna Combine" );
@@ -729,7 +729,7 @@ jobs:
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE V11 SERVER: IA COMBATE ELITES + SEGUIR + RECALL + ESCUDO
+          // SUPER COMBINE V12 SERVER: PERSISTENCIA INVOCACOES + IA COMBATE + ESCUDO
           // =========================================================================
           #define SC_MAX_SUMMON_ENTS   32
           #define SC_MAX_ATTACKERS     32
@@ -769,6 +769,8 @@ jobs:
           static float           g_flSCNextPushSound = 0.0f;
           static bool            g_bSCWasActive = false;
           static bool            g_bSCAllowSummonDissolve = false;
+          static bool            g_bSCNeedSummonRescan = true;
+          static float           g_flSCLastServerTime = -1.0f;
 
           static float           g_flSCShieldEnergy = 100.0f;
           static bool            g_bSCShieldDepleted = false;
@@ -779,12 +781,71 @@ jobs:
           static EHANDLE         g_hSCOrderTarget = NULL;
           static float           g_flSCLastOrderTime = -10.0f;
 
-          static bool SC_IsSummonEntity( CBaseEntity *pEnt )
+          static int SC_GetSummonTypeByName( CBaseEntity *pEnt )
+          {
+          	if ( !pEnt ) return 0;
+          	const char *szName = STRING( pEnt->GetEntityName() );
+          	if ( !szName || !szName[0] ) return 0;
+          	if ( !Q_stricmp( szName, "sc_summon_elite" ) )   return 1;
+          	if ( !Q_stricmp( szName, "sc_summon_strider" ) ) return 2;
+          	if ( !Q_stricmp( szName, "sc_summon_gunship" ) ) return 3;
+          	if ( !Q_stricmp( szName, "sc_summon_manhack" ) ) return 4;
+          	return 0;
+          }
+
+          static bool SC_IsInSummonArray( CBaseEntity *pEnt )
           {
           	if ( !pEnt ) return false;
           	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
           		if ( g_SCSummons[i].hEnt.Get() == pEnt ) return true;
           	return false;
+          }
+
+          static bool SC_IsSummonEntity( CBaseEntity *pEnt )
+          {
+          	return SC_IsInSummonArray( pEnt ) || ( SC_GetSummonTypeByName( pEnt ) > 0 );
+          }
+
+          static void SC_ResetSummonTimers( void )
+          {
+          	g_flSCNextAiUpdate = 0.0f;
+          	g_flSCNextFollowUpdate = 0.0f;
+          	g_flSCNextYieldUpdate = 0.0f;
+          	g_flSCNextManhackUpdate = 0.0f;
+          	g_flSCNextPhysBlock = 0.0f;
+          	g_flSCNextPushSound = 0.0f;
+          	g_flSCLastOrderTime = -10.0f;
+          	g_flSCShieldLastThink = 0.0f;
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		g_SCSummons[i].flNextMoveTime = 0.0f;
+          		g_SCSummons[i].flStuckTime = 0.0f;
+          		g_SCSummons[i].flNextYieldTime = 0.0f;
+          	}
+          }
+
+          static void SC_ClearTrackingArrays( void )
+          {
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		g_SCSummons[i].hEnt = NULL;
+          		g_SCSummons[i].iType = 0;
+          		g_SCSummons[i].vecLastGoal = vec3_origin;
+          		g_SCSummons[i].vecLastPos = vec3_origin;
+          		g_SCSummons[i].flNextMoveTime = 0.0f;
+          		g_SCSummons[i].flStuckTime = 0.0f;
+          		g_SCSummons[i].flNextYieldTime = 0.0f;
+          	}
+          	for ( int i = 0; i < 4; i++ ) g_SCGunshipTracks[i] = NULL;
+          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ ) g_SCPlayerAttackers[i] = NULL;
+          	g_hSCPhysicalShield = NULL;
+          	g_iSCSummonSlotsUsed = 0;
+          	g_bSCHasOrder = false;
+          	g_hSCOrderTarget = NULL;
+          	g_bSCWasActive = false;
+          	g_bSCNeedSummonRescan = true;
+          	g_flSCLastServerTime = -1.0f;
+          	SC_ResetSummonTimers();
           }
 
           static void SC_DrainShieldEnergy( CBasePlayer *pPlayer, float flDrain )
@@ -1186,9 +1247,34 @@ jobs:
           	}
           }
 
+          static void SC_RecalcSummonSlots( void )
+          {
+          	int nElites = 0, nStriders = 0, nGunships = 0, nManhacks = 0;
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get();
+          		if ( !pEnt || !pEnt->IsAlive() )
+          		{
+          			g_SCSummons[i].hEnt = NULL;
+          			g_SCSummons[i].iType = 0;
+          			continue;
+          		}
+          		if ( g_SCSummons[i].iType == 1 )      nElites++;
+          		else if ( g_SCSummons[i].iType == 2 ) nStriders++;
+          		else if ( g_SCSummons[i].iType == 3 ) nGunships++;
+          		else if ( g_SCSummons[i].iType == 4 ) nManhacks++;
+          	}
+          	int iSlots = ( ( nElites + 1 ) / 2 ) + nStriders + nGunships + ( ( nManhacks + 3 ) / 4 );
+          	if ( iSlots > SC_MAX_SUMMON_SLOTS ) iSlots = SC_MAX_SUMMON_SLOTS;
+          	g_iSCSummonSlotsUsed = iSlots;
+          	mod_sc_summon_count.SetValue( iSlots );
+          	if ( nGunships == 0 ) SC_RemoveGunshipTracks();
+          }
+
           static void SC_SyncSummonRelations( CBasePlayer *pPlayer )
           {
           	if ( !pPlayer ) return;
+          	SC_RecalcSummonSlots();
           	bool bHasAlive = false;
           	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
           	{
@@ -1459,11 +1545,102 @@ jobs:
           	if ( bPlaySound && pPlayer ) pPlayer->EmitSound( bAny ? "weapons/physcannon/energy_disintegrate4.wav" : "buttons/button10.wav" );
           }
 
+          static void SC_RecoverRestoredSummons( CBasePlayer *pPlayer )
+          {
+          	g_bSCNeedSummonRescan = false;
+          	if ( !pPlayer ) return;
+
+          	bool bFoundGunship = false;
+          	bool bFoundAny = false;
+          	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
+          	{
+          		if ( !pEnt ) continue;
+          		if ( FClassnameIs( pEnt, "sc_physical_shield" ) && pEnt != g_hSCPhysicalShield.Get() )
+          		{
+          			UTIL_Remove( pEnt );
+          			continue;
+          		}
+          		const char *szName = STRING( pEnt->GetEntityName() );
+          		if ( szName && szName[0] )
+          		{
+          			for ( int t = 0; t < 4; t++ )
+          			{
+          				char szPt[16]; Q_snprintf( szPt, sizeof(szPt), "sc_gs_pt_%d", t );
+          				if ( !Q_stricmp( szName, szPt ) ) g_SCGunshipTracks[t] = pEnt;
+          			}
+          		}
+          		int iType = SC_GetSummonTypeByName( pEnt );
+          		if ( iType <= 0 || !pEnt->IsAlive() ) continue;
+          		if ( !SC_IsInSummonArray( pEnt ) )
+          		{
+          			SC_AddSummonHandle( pEnt, iType );
+          			bFoundAny = true;
+          		}
+          		if ( iType == 3 ) bFoundGunship = true;
+          	}
+
+          	if ( bFoundGunship )
+          	{
+          		bool bTracksOk = true;
+          		for ( int t = 0; t < 4; t++ ) if ( !g_SCGunshipTracks[t].Get() ) { bTracksOk = false; break; }
+          		if ( !bTracksOk ) SC_CreateGunshipTracks( pPlayer );
+          	}
+
+          	SC_RecalcSummonSlots();
+          	if ( bFoundAny || SC_HasAliveSummons() )
+          	{
+          		SC_SyncSummonRelations( pPlayer );
+          		SC_UpdateSummonFollow( pPlayer, true );
+          	}
+          }
+
+          class CSCSummonServerSystem : public CAutoGameSystem
+          {
+          public:
+          	CSCSummonServerSystem() : CAutoGameSystem( "SCSummonServerSystem" ) {}
+          	virtual void LevelInitPreEntity( void )
+          	{
+          		SC_ClearTrackingArrays();
+          		mod_sc_summon_count.SetValue( 0 );
+          		if ( gpGlobals && gpGlobals->eLoadType == MapLoad_Background )
+          		{
+          			mod_super_combine.SetValue( 0 );
+          			mod_sc_shield.SetValue( 0 );
+          			mod_sc_nvg.SetValue( 0 );
+          			mod_infinite_armor.SetValue( 0 );
+          			if ( cvar )
+          			{
+          				static const char *s_szReset[3] = { "mod_warp_cannon", "mod_infinite_ammo", "mod_infinite_ammo2" };
+          				for ( int i = 0; i < 3; i++ ) { ConVar *v = cvar->FindVar( s_szReset[i] ); if ( v ) v->SetValue( 0 ); }
+          			}
+          		}
+          	}
+          	virtual void OnRestore( void )
+          	{
+          		SC_ClearTrackingArrays();
+          	}
+          	virtual void LevelShutdownPreEntity( void )
+          	{
+          		g_bSCNeedSummonRescan = true;
+          	}
+          };
+          static CSCSummonServerSystem g_SCSummonServerSystem;
+
           static void SC_PostThinkUpdate( CBasePlayer *pPlayer )
           {
           	if ( !pPlayer ) return;
 
           	float flNow = gpGlobals->curtime;
+          	if ( g_flSCLastServerTime >= 0.0f && flNow < g_flSCLastServerTime - 0.05f )
+          	{
+          		SC_ResetSummonTimers();
+          		g_bSCNeedSummonRescan = true;
+          	}
+          	g_flSCLastServerTime = flNow;
+
+          	if ( g_bSCNeedSummonRescan )
+          		SC_RecoverRestoredSummons( pPlayer );
+
           	if ( g_flSCShieldLastThink <= 0.0f || flNow < g_flSCShieldLastThink || ( flNow - g_flSCShieldLastThink ) > 1.0f )
           		g_flSCShieldLastThink = flNow;
           	float flDt = flNow - g_flSCShieldLastThink;
@@ -1506,22 +1683,26 @@ jobs:
           			SC_RemovePhysicalShield();
           			SC_DissolveAllSummons( pPlayer, false );
           		}
-          		return;
           	}
-
-          	g_bSCWasActive = true;
-          	if ( pPlayer->FlashlightIsOn() ) pPlayer->FlashlightTurnOff();
-          	if ( mod_sc_shield.GetBool() )
+          	else
           	{
-          		CBaseCombatWeapon *pWep = pPlayer->GetActiveWeapon();
-          		if ( pWep ) pWep->ModBlockWeaponFire();
+          		g_bSCWasActive = true;
+          		if ( pPlayer->FlashlightIsOn() ) pPlayer->FlashlightTurnOff();
+          		if ( mod_sc_shield.GetBool() )
+          		{
+          			CBaseCombatWeapon *pWep = pPlayer->GetActiveWeapon();
+          			if ( pWep ) pWep->ModBlockWeaponFire();
+          		}
+          		SC_UpdatePhysicalShield( pPlayer );
           	}
-          	SC_UpdatePhysicalShield( pPlayer );
 
-          	if ( flNow >= g_flSCNextAiUpdate )      { g_flSCNextAiUpdate = flNow + 0.35f;      SC_SyncSummonRelations( pPlayer ); }
-          	if ( flNow >= g_flSCNextYieldUpdate )   { g_flSCNextYieldUpdate = flNow + 0.14f;   SC_UpdatePlayerYield( pPlayer ); }
-          	if ( flNow >= g_flSCNextManhackUpdate ) { g_flSCNextManhackUpdate = flNow + 0.25f; SC_UpdateManhackSteering( pPlayer ); }
-          	if ( flNow >= g_flSCNextFollowUpdate )  { g_flSCNextFollowUpdate = flNow + 0.45f;  SC_UpdateSummonFollow( pPlayer, false ); }
+          	if ( mod_super_combine.GetBool() || SC_HasAliveSummons() )
+          	{
+          		if ( flNow >= g_flSCNextAiUpdate )      { g_flSCNextAiUpdate = flNow + 0.35f;      SC_SyncSummonRelations( pPlayer ); }
+          		if ( flNow >= g_flSCNextYieldUpdate )   { g_flSCNextYieldUpdate = flNow + 0.14f;   SC_UpdatePlayerYield( pPlayer ); }
+          		if ( flNow >= g_flSCNextManhackUpdate ) { g_flSCNextManhackUpdate = flNow + 0.25f; SC_UpdateManhackSteering( pPlayer ); }
+          		if ( flNow >= g_flSCNextFollowUpdate )  { g_flSCNextFollowUpdate = flNow + 0.45f;  SC_UpdateSummonFollow( pPlayer, false ); }
+          	}
           }
 
           static void SC_SpawnSingleUnit( CBasePlayer *pPlayer, const char *szClass, const Vector &pos, const QAngle &ang, int iType )
@@ -1530,8 +1711,10 @@ jobs:
           	CBaseEntity *pEnt = CreateEntityByName( szClass );
           	if ( pEnt )
           	{
-          		if ( iType == 1 ) { pEnt->KeyValue( "model", "models/combine_super_soldier.mdl" ); pEnt->KeyValue( "additionalequipment", "weapon_ar2" ); pEnt->KeyValue( "NumGrenades", "5" ); pEnt->KeyValue( "spawnflags", "8448" ); }
-          		else if ( iType == 3 ) { SC_CreateGunshipTracks( pPlayer ); pEnt->KeyValue( "target", "sc_gs_pt_0" ); }
+          		if ( iType == 1 )      { pEnt->KeyValue( "targetname", "sc_summon_elite" ); pEnt->KeyValue( "model", "models/combine_super_soldier.mdl" ); pEnt->KeyValue( "additionalequipment", "weapon_ar2" ); pEnt->KeyValue( "NumGrenades", "5" ); pEnt->KeyValue( "spawnflags", "8448" ); }
+          		else if ( iType == 2 ) { pEnt->KeyValue( "targetname", "sc_summon_strider" ); }
+          		else if ( iType == 3 ) { pEnt->KeyValue( "targetname", "sc_summon_gunship" ); SC_CreateGunshipTracks( pPlayer ); pEnt->KeyValue( "target", "sc_gs_pt_0" ); }
+          		else if ( iType == 4 ) { pEnt->KeyValue( "targetname", "sc_summon_manhack" ); }
           		pEnt->SetAbsOrigin( pos ); pEnt->SetAbsAngles( ang ); DispatchSpawn( pEnt ); pEnt->Activate();
           		if ( iType == 1 ) { pEnt->SetMaxHealth( 180 ); pEnt->SetHealth( 180 ); }
           		SC_AddSummonHandle( pEnt, iType );
@@ -1581,7 +1764,7 @@ jobs:
           	CBasePlayer *pPlayer = UTIL_GetCommandClient();
           	if ( !pPlayer ) pPlayer = UTIL_PlayerByIndex( 1 );
           	if ( !pPlayer ) return;
-          	if ( !mod_super_combine.GetBool() || !SC_HasAliveSummons() ) { pPlayer->EmitSound( "buttons/button10.wav" ); return; }
+          	if ( !SC_HasAliveSummons() ) { pPlayer->EmitSound( "buttons/button10.wav" ); return; }
 
           	bool bOld = CBaseEntity::IsPrecacheAllowed(); CBaseEntity::SetAllowPrecache( true );
           	CBaseEntity::PrecacheModel( "sprites/laserbeam.vmt" ); CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
@@ -1681,7 +1864,7 @@ jobs:
               pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/8 Server V11 ok.")
+          print("5/8 Server V12 ok.")
 
           # =====================================================================
           # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
@@ -2064,7 +2247,7 @@ jobs:
           print("7/8 HUD azul-ciano ok.")
 
           # =====================================================================
-          # 7) CLIENTE: MOD MENU + SUPER COMBINE + NVG CALIBRADA (V10)
+          # 7) CLIENTE: MOD MENU (SEM ARCHIVE) + SUPER COMBINE + NVG CALIBRADA (V12)
           # =====================================================================
           found_touch_texs = []
           for tf in glob.glob("**/touch.cpp", recursive=True):
@@ -2387,6 +2570,25 @@ jobs:
               static CSCSummonMenuFrame *g_pSCSummonFrame = NULL;
               static CSCOverlayPanel *g_pSCOverlay = NULL;
               static bool g_bAllTouchBtnsChecked = false, g_bSCVisorApplied = false, g_bSCArmMatApplied = false, g_bSCArmOrigSaved = false;
+              static bool g_bModMenuBootResetDone = false, g_bWasInActiveMap = false;
+
+              static void SC_ResetModMenuCvars( bool bWriteConfig )
+              {
+              	static const char *s_szModCvars[4] = { "mod_warp_cannon", "mod_infinite_armor", "mod_infinite_ammo", "mod_infinite_ammo2" };
+              	for ( int i = 0; i < 4; i++ )
+              	{
+              		ConVar *pVar = cvar ? cvar->FindVar( s_szModCvars[i] ) : NULL;
+              		if ( pVar ) pVar->SetValue( 0 );
+              	}
+              	if ( engine )
+              	{
+              		engine->ClientCmd_Unrestricted( "mod_warp_cannon 0; mod_infinite_armor 0; mod_infinite_ammo 0; mod_infinite_ammo2 0\n" );
+              		if ( bWriteConfig )
+              			engine->ClientCmd_Unrestricted( "host_writeconfig\n" );
+              	}
+              	if ( g_pModMenuFrame )
+              		g_pModMenuFrame->RefreshButtons();
+              }
               static float g_flOrigHandColor[3] = { 1, 1, 1 }, g_flOrigHandEnv[3] = { 1, 1, 1 };
               static ConVar mod_sc_btns_v1( "mod_sc_btns_v1", "0", FCVAR_ARCHIVE, "Criacao unica dos botoes" );
               static ConVar mod_sc_order_btn_v1( "mod_sc_order_btn_v1", "0", FCVAR_ARCHIVE, "Criacao unica do botao de ordem" );
@@ -2540,6 +2742,18 @@ jobs:
               	{
               		SC_EnsureAllTouchButtons();
               		if ( !g_pSCOverlay ) g_pSCOverlay = new CSCOverlayPanel( enginevgui->GetPanel( PANEL_CLIENTDLL ) );
+              		const char *szLvl = engine ? engine->GetLevelName() : NULL;
+              		bool bIsBg = ( szLvl && Q_stristr( szLvl, "background" ) != NULL );
+              		if ( !g_bModMenuBootResetDone )
+              		{
+              			g_bModMenuBootResetDone = true;
+              			SC_ResetModMenuCvars( true );
+              		}
+              		else if ( bIsBg && g_bWasInActiveMap )
+              		{
+              			SC_ResetModMenuCvars( false );
+              		}
+              		g_bWasInActiveMap = !bIsBg;
               	}
               	virtual void LevelShutdownPreEntity( void )
               	{
@@ -2550,6 +2764,11 @@ jobs:
               	}
               	virtual void Update( float frametime )
               	{
+              		if ( g_bWasInActiveMap && engine && !engine->IsConnected() )
+              		{
+              			g_bWasInActiveMap = false;
+              			SC_ResetModMenuCvars( false );
+              		}
               		bool bSuper = SC_GetCvarBool( "mod_super_combine" );
               		bool bNvg = bSuper && SC_GetCvarBool( "mod_sc_nvg" );
               		bool bShield = bSuper && SC_GetCvarBool( "mod_sc_shield" );
@@ -2578,7 +2797,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("8/8 Cliente V11 ok.")
+          print("8/8 Cliente V12 ok.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -2605,9 +2824,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V11)
+      - name: Salvar libserver.so e libclient.so (Super Combine V12)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v11-${{ inputs.arch }}
+          name: hl2-super-combine-v12-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
