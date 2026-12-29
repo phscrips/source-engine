@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V9 (IA Rebelde + Escudo Largo)
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V10 (NVG Calibrada)
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -729,7 +729,7 @@ jobs:
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE V9 SERVER: IA REBELDE (SEGUIR + SAIR DA FRENTE) + RECALL + ESCUDO
+          // SUPER COMBINE V10 SERVER: IA REBELDE (SEGUIR + SAIR DA FRENTE) + RECALL + ESCUDO
           // =========================================================================
           #define SC_MAX_SUMMON_ENTS   32
           #define SC_MAX_ATTACKERS     32
@@ -1069,7 +1069,6 @@ jobs:
           	return vecFloor;
           }
 
-          // Encontra ponto valido no chao ao redor da ancora (nunca dentro de parede)
           static Vector SC_FindClearFollowSpot( CBaseEntity *pIgnore, const Vector &vecAnchor, const Vector &vecFwdFlat, const Vector &vecRightFlat, int iSlotIdx, bool bBehind )
           {
           	float flSideSign = ( iSlotIdx % 2 == 0 ) ? -1.0f : 1.0f;
@@ -1100,7 +1099,6 @@ jobs:
           	return vecAnchor;
           }
 
-          // Faz os Elite Soldiers sairem da frente quando o jogador encosta (igual Rebeldes do HL2)
           static void SC_UpdatePlayerYield( CBasePlayer *pPlayer )
           {
           	if ( !pPlayer || !pPlayer->IsAlive() ) return;
@@ -1170,7 +1168,6 @@ jobs:
           				g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 0.9f;
           			}
 
-          			// Empurrao suave de separacao se estiver colado em corredor/porta
           			if ( flDist2D < 44.0f )
           			{
           				Vector vAway = vecDelta; vAway.z = 0.0f;
@@ -1271,7 +1268,6 @@ jobs:
           		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pNPC = ( pEnt && pEnt->IsAlive() ) ? pEnt->MyNPCPointer() : NULL;
           		if ( !pNPC ) continue;
 
-          		// Limpa inimigos mortos ou longe demais para nao travar o seguimento
           		CBaseEntity *pEn = pNPC->GetEnemy();
           		if ( pEn )
           		{
@@ -1303,7 +1299,6 @@ jobs:
           				else
           					g_SCSummons[i].flStuckTime = 0.0f;
 
-          				// Se ficou preso muito longe e fora do campo de visao do jogador, alcanca suavemente atras
           				if ( !g_bSCHasOrder && g_SCSummons[i].flStuckTime >= 4.0f && flDist > 760.0f )
           				{
           					Vector vecToNpc = pNPC->GetAbsOrigin() - pPlayer->GetAbsOrigin();
@@ -1550,14 +1545,12 @@ jobs:
           	CBaseEntity::PrecacheModel( "sprites/laserbeam.vmt" ); CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
           	CBaseEntity::SetAllowPrecache( bOld );
 
-          	// 1) Toque duplo (janela confortavel de 1.25s para touch) chama tropas de volta
           	if ( g_bSCHasOrder && ( gpGlobals->curtime - g_flSCLastOrderTime ) < 1.25f )
           	{
           		SC_RecallSummonsToPlayer( pPlayer );
           		return;
           	}
 
-          	// Ignora temporariamente o escudo fisico durante o trace de mira
           	CBaseEntity *pShieldEnt = g_hSCPhysicalShield.Get();
           	int iSavedSolidFlags = 0;
           	if ( pShieldEnt )
@@ -1572,7 +1565,6 @@ jobs:
           	if ( pShieldEnt )
           		pShieldEnt->SetSolidFlags( iSavedSolidFlags );
 
-          	// 2) Mirar em uma das suas tropas ou perto de voce chama todas de volta para te seguir
           	if ( ( tr.m_pEnt && SC_IsSummonEntity( tr.m_pEnt ) ) || ( ( tr.endpos - pPlayer->GetAbsOrigin() ).Length() < 180.0f ) )
           	{
           		SC_RecallSummonsToPlayer( pPlayer );
@@ -1581,7 +1573,6 @@ jobs:
 
           	g_flSCLastOrderTime = gpGlobals->curtime;
 
-          	// 3) Mirar em um inimigo manda focar ataque
           	if ( tr.m_pEnt && tr.m_pEnt->MyNPCPointer() && tr.m_pEnt->IsAlive() && !SC_IsSummonEntity( tr.m_pEnt ) )
           	{
           		CAI_BaseNPC *pTarget = tr.m_pEnt->MyNPCPointer();
@@ -1596,7 +1587,6 @@ jobs:
           		}
           	}
 
-          	// 4) Mirar em um ponto do mapa envia tropas para la
           	Vector vecSpot = tr.endpos + tr.plane.normal * 16.0f; trace_t trF;
           	UTIL_TraceLine( vecSpot + Vector( 0, 0, 24.0f ), vecSpot - Vector( 0, 0, 256.0f ), MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trF );
           	Vector vecGround = ( trF.fraction < 1.0f ) ? trF.endpos : tr.endpos;
@@ -1649,10 +1639,10 @@ jobs:
               pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/8 IA Rebelde + Recall + Escudo V9 server ok.")
+          print("5/8 Server V10 ok.")
 
           # =====================================================================
-          # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (V9: MAIS LARGO)
+          # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
           # =====================================================================
           for vmf in ("game/shared/baseviewmodel_shared.cpp", "game/client/c_baseviewmodel.cpp"):
               if not os.path.exists(vmf): continue
@@ -1692,7 +1682,7 @@ jobs:
 
           shield_3d_code = textwrap.dedent(r"""
           // =========================================================================
-          // ESCUDO DE ENERGIA COMBINE 3D REAL NO MUNDO DO JOGO (V9: LARGURA AMPLIADA)
+          // ESCUDO DE ENERGIA COMBINE 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
           // =========================================================================
           static void SC_Emit3DQuad( CMeshBuilder &mb,
               const Vector &p0, float u0, float v0, const Vector &p1, float u1, float v1,
@@ -1974,7 +1964,7 @@ jobs:
 
                   with open(cand, "w", encoding="utf-8") as f:
                       f.write(vt)
-                  print(f"6/8 Escudo 3D Mundial V9 aplicado em {cand} -> {cls_name}({raw_params}).")
+                  print(f"6/8 Escudo 3D Mundial aplicado em {cand} -> {cls_name}({raw_params}).")
                   world_shield_patched = True
                   break
               if world_shield_patched:
@@ -2032,7 +2022,7 @@ jobs:
           print("7/8 HUD azul-ciano ok.")
 
           # =====================================================================
-          # 7) CLIENTE: MOD MENU + SUPER COMBINE + BARRA "ENERGIA DO ESCUDO"
+          # 7) CLIENTE: MOD MENU + SUPER COMBINE + NVG CALIBRADA (V10)
           # =====================================================================
           found_touch_texs = []
           for tf in glob.glob("**/touch.cpp", recursive=True):
@@ -2077,6 +2067,7 @@ jobs:
               static bool  SC_GetCvarBool( const char *szName )  { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetBool() : false; }
               static int   SC_GetCvarInt( const char *szName )   { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetInt() : 0; }
               static float SC_GetCvarFloat( const char *szName ) { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetFloat() : 0.0f; }
+              static ConVar mod_sc_nvg_level( "mod_sc_nvg_level", "1.0", FCVAR_ARCHIVE, "Intensidade da Visao Noturna Combine (0.2 a 2.5)" );
 
               class CModToggleButton : public vgui::Button
               {
@@ -2280,9 +2271,9 @@ jobs:
 
               		if ( SC_GetCvarBool( "mod_sc_nvg" ) )
               		{
-              			vgui::surface()->DrawSetColor( Color( 48, 185, 255, 24 ) ); vgui::surface()->DrawFilledRect( 0, 0, sw, sh );
+              			vgui::surface()->DrawSetColor( Color( 35, 165, 240, 12 ) ); vgui::surface()->DrawFilledRect( 0, 0, sw, sh );
               			int m = clamp( sh / 24, 14, 28 ), len = clamp( sh / 14, 24, 48 );
-              			vgui::surface()->DrawSetColor( Color( 110, 235, 255, 115 ) );
+              			vgui::surface()->DrawSetColor( Color( 100, 220, 255, 95 ) );
               			vgui::surface()->DrawFilledRect( m, m, m + len, m + 3 ); vgui::surface()->DrawFilledRect( m, m, m + 3, m + len );
               			vgui::surface()->DrawFilledRect( sw - m - len, m, sw - m, m + 3 ); vgui::surface()->DrawFilledRect( sw - m - 3, m, sw - m, m + len );
               		}
@@ -2398,12 +2389,38 @@ jobs:
               	if ( !effects ) return;
               	C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
               	if ( !pLocal ) return;
+              	float flLv = clamp( mod_sc_nvg_level.GetFloat(), 0.2f, 2.5f );
               	Vector vecEye = pLocal->EyePosition(), vecFwd; AngleVectors( pLocal->EyeAngles(), &vecFwd );
               	dlight_t *dl1 = effects->CL_AllocDlight( 5456641 );
-              	if ( dl1 ) { dl1->origin = vecEye; dl1->color.r = 155; dl1->color.g = 225; dl1->color.b = 255; dl1->color.exponent = 2; dl1->radius = 780.0f; dl1->die = gpGlobals->curtime + 0.12f; dl1->decay = 0.0f; }
+              	if ( dl1 )
+              	{
+              		dl1->origin = vecEye;
+              		dl1->color.r = (byte)clamp( (int)( 52.0f * flLv ), 0, 255 );
+              		dl1->color.g = (byte)clamp( (int)( 102.0f * flLv ), 0, 255 );
+              		dl1->color.b = (byte)clamp( (int)( 138.0f * flLv ), 0, 255 );
+              		dl1->color.exponent = 0;
+              		dl1->radius = 580.0f;
+              		dl1->die = gpGlobals->curtime + 0.12f;
+              		dl1->decay = 0.0f;
+              	}
               	trace_t tr; UTIL_TraceLine( vecEye, vecEye + vecFwd * 460.0f, MASK_SOLID_BRUSHONLY, pLocal, COLLISION_GROUP_NONE, &tr );
-              	dlight_t *dl2 = effects->CL_AllocDlight( 5456642 );
-              	if ( dl2 ) { dl2->origin = tr.endpos - vecFwd * 32.0f; dl2->color.r = 145; dl2->color.g = 220; dl2->color.b = 255; dl2->color.exponent = 2; dl2->radius = 640.0f; dl2->die = gpGlobals->curtime + 0.12f; dl2->decay = 0.0f; }
+              	float flFarDist = ( tr.endpos - vecEye ).Length();
+              	if ( flFarDist > 160.0f )
+              	{
+              		float flS = clamp( ( flFarDist - 160.0f ) / 180.0f, 0.0f, 1.0f ) * flLv;
+              		dlight_t *dl2 = effects->CL_AllocDlight( 5456642 );
+              		if ( dl2 )
+              		{
+              			dl2->origin = tr.endpos - vecFwd * 48.0f;
+              			dl2->color.r = (byte)clamp( (int)( 48.0f * flS ), 0, 255 );
+              			dl2->color.g = (byte)clamp( (int)( 96.0f * flS ), 0, 255 );
+              			dl2->color.b = (byte)clamp( (int)( 132.0f * flS ), 0, 255 );
+              			dl2->color.exponent = 0;
+              			dl2->radius = 480.0f;
+              			dl2->die = gpGlobals->curtime + 0.12f;
+              			dl2->decay = 0.0f;
+              		}
+              	}
               }
 
               static bool SC_ButtonExistsInTouchCfg( const char *szBtnName )
@@ -2519,7 +2536,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("8/8 Cliente V9 ok.")
+          print("8/8 Cliente V10 ok.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -2546,9 +2563,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V9)
+      - name: Salvar libserver.so e libclient.so (Super Combine V10)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v9-${{ inputs.arch }}
+          name: hl2-super-combine-v10-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
