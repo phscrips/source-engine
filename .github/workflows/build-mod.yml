@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V10 (NVG Calibrada)
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V11 (IA Combate Elites)
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -729,7 +729,7 @@ jobs:
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE V10 SERVER: IA REBELDE (SEGUIR + SAIR DA FRENTE) + RECALL + ESCUDO
+          // SUPER COMBINE V11 SERVER: IA COMBATE ELITES + SEGUIR + RECALL + ESCUDO
           // =========================================================================
           #define SC_MAX_SUMMON_ENTS   32
           #define SC_MAX_ATTACKERS     32
@@ -738,6 +738,10 @@ jobs:
           struct CSCNpcMoveHelper : public CAI_BaseNPC
           {
           	void SC_ForceGoTo( const Vector &vGoal ) { m_vecLastPosition = vGoal; SetSchedule( SCHED_FORCED_GO_RUN ); }
+          	bool SC_IsInAttackSchedule( void )
+          	{
+          		return IsCurSchedule( SCHED_RANGE_ATTACK1 ) || IsCurSchedule( SCHED_RANGE_ATTACK2 ) || IsCurSchedule( SCHED_RELOAD );
+          	}
           };
 
           struct SCSummonEntry_t
@@ -1106,12 +1110,13 @@ jobs:
           	Vector vecPlPos = pPlayer->GetAbsOrigin();
           	Vector vecPlVel = pPlayer->GetAbsVelocity();
           	vecPlVel.z = 0.0f;
+          	float flPlSpeed2D = vecPlVel.Length2D();
 
           	Vector vecFwd, vecRight, vecUp;
           	pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
           	vecFwd.z = 0.0f; if ( vecFwd.LengthSqr() < 0.01f ) vecFwd = Vector( 1, 0, 0 ); else vecFwd.NormalizeInPlace();
 
-          	Vector vecPushDir = ( vecPlVel.LengthSqr() > 400.0f ) ? vecPlVel : vecFwd;
+          	Vector vecPushDir = ( flPlSpeed2D > 20.0f ) ? vecPlVel : vecFwd;
           	vecPushDir.NormalizeInPlace();
           	Vector vecSide( -vecPushDir.y, vecPushDir.x, 0.0f );
 
@@ -1126,9 +1131,12 @@ jobs:
 
           		Vector vecDelta = pNPC->GetAbsOrigin() - vecPlPos;
           		if ( fabsf( vecDelta.z ) > 58.0f ) continue;
-          		float flDist2D = vecDelta.Length2D();
+          		Vector vecToNpc2D( vecDelta.x, vecDelta.y, 0.0f );
+          		float flDist2D = vecToNpc2D.NormalizeInPlace();
+          		bool bTouching = ( flDist2D < 44.0f );
+          		bool bWalkingInto = ( flDist2D < 64.0f && flPlSpeed2D > 40.0f && DotProduct( vecPushDir, vecToNpc2D ) > 0.45f );
 
-          		if ( flDist2D < 72.0f && gpGlobals->curtime >= g_SCSummons[i].flNextYieldTime )
+          		if ( ( bTouching || bWalkingInto ) && gpGlobals->curtime >= g_SCSummons[i].flNextYieldTime )
           		{
           			g_SCSummons[i].flNextYieldTime = gpGlobals->curtime + 0.55f;
 
@@ -1192,6 +1200,9 @@ jobs:
           	if ( !bHasAlive ) return;
           	CBaseEntity *pOrderTarget = g_hSCOrderTarget.Get();
           	if ( pOrderTarget && !pOrderTarget->IsAlive() ) { g_hSCOrderTarget = NULL; pOrderTarget = NULL; }
+          	CBaseEntity *bestVis[SC_MAX_SUMMON_ENTS];
+          	float bestVisDistSqr[SC_MAX_SUMMON_ENTS];
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ ) { bestVis[i] = NULL; bestVisDistSqr[i] = ( 2200.0f * 2200.0f ); }
           	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
           	{
           		CAI_BaseNPC *pOther = pEnt->MyNPCPointer();
@@ -1204,8 +1215,16 @@ jobs:
           			if ( bHostile )
           			{
           				pSum->AddEntityRelationship( pOther, D_HT, 99 ); pOther->AddEntityRelationship( pSum, D_HT, 85 );
-          				if ( pOther == pOrderTarget ) { pSum->UpdateEnemyMemory( pOther, pOther->GetAbsOrigin() ); pSum->SetEnemy( pOther ); }
-          				else if ( !pSum->GetEnemy() && ( pSum->GetAbsOrigin() - pOther->GetAbsOrigin() ).LengthSqr() < ( 1800.0f * 1800.0f ) ) pSum->UpdateEnemyMemory( pOther, pOther->GetAbsOrigin() );
+          				float flD2 = ( pSum->GetAbsOrigin() - pOther->GetAbsOrigin() ).LengthSqr();
+          				if ( pOther == pOrderTarget || flD2 < ( 2200.0f * 2200.0f ) )
+          				{
+          					pSum->UpdateEnemyMemory( pOther, pOther->GetAbsOrigin() );
+          					if ( flD2 < bestVisDistSqr[i] && pSum->FVisible( pOther ) )
+          					{
+          						bestVisDistSqr[i] = flD2;
+          						bestVis[i] = pOther;
+          					}
+          				}
           			}
           			else
           			{
@@ -1213,6 +1232,22 @@ jobs:
           				if ( pOther->GetEnemy() == pSum ) pOther->SetEnemy( NULL );
           				if ( pSum->GetEnemy() == pOther ) pSum->SetEnemy( NULL );
           			}
+          		}
+          	}
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		CBaseEntity *pSE = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pSum = pSE ? pSE->MyNPCPointer() : NULL;
+          		if ( !pSum || !pSum->IsAlive() ) continue;
+          		CBaseEntity *pCurEn = pSum->GetEnemy();
+          		if ( pOrderTarget )
+          		{
+          			CBaseEntity *pDesired = ( pSum->FVisible( pOrderTarget ) || !bestVis[i] ) ? pOrderTarget : bestVis[i];
+          			if ( pCurEn != pDesired ) pSum->SetEnemy( pDesired );
+          		}
+          		else if ( bestVis[i] )
+          		{
+          			if ( !pCurEn || !pCurEn->IsAlive() || ( pCurEn != bestVis[i] && !pSum->FVisible( pCurEn ) ) )
+          				pSum->SetEnemy( bestVis[i] );
           		}
           	}
           }
@@ -1271,7 +1306,7 @@ jobs:
           		CBaseEntity *pEn = pNPC->GetEnemy();
           		if ( pEn )
           		{
-          			bool bClearEnemy = !pEn->IsAlive() || ( pEn->GetAbsOrigin() - pNPC->GetAbsOrigin() ).Length() > 1350.0f;
+          			bool bClearEnemy = !pEn->IsAlive() || ( pEn->GetAbsOrigin() - pNPC->GetAbsOrigin() ).Length() > 2000.0f;
           			if ( bImmediateOrder && !g_bSCHasOrder && ( pEn->GetAbsOrigin() - pPlayer->GetAbsOrigin() ).Length() > 450.0f )
           				bClearEnemy = true;
           			if ( bClearEnemy )
@@ -1285,13 +1320,19 @@ jobs:
 
           		if ( g_SCSummons[i].iType == 1 )
           		{
+          			bool bHasOrderTarget = g_bSCHasOrder && g_hSCOrderTarget.Get() && g_hSCOrderTarget.Get()->IsAlive();
+          			bool bRecallNow = bImmediateOrder && !g_bSCHasOrder;
+          			bool bVisibleEnemy = ( pEn != NULL && pEn->IsAlive() && ( pEn->GetAbsOrigin() - pNPC->GetAbsOrigin() ).Length() < 1800.0f && pNPC->FVisible( pEn ) );
+          			bool bInAttackSched = static_cast<CSCNpcMoveHelper*>( pNPC )->SC_IsInAttackSchedule();
+
           			float flMinDist = g_bSCHasOrder ? 115.0f : 175.0f;
-          			float flMaxDist = g_bSCHasOrder ? 400.0f : 460.0f;
+          			float flMaxDist = g_bSCHasOrder ? ( bHasOrderTarget ? 900.0f : 420.0f ) : 620.0f;
 
           			float flMoved = ( pNPC->GetAbsOrigin() - g_SCSummons[i].vecLastPos ).Length2D();
           			g_SCSummons[i].vecLastPos = pNPC->GetAbsOrigin();
 
-          			bool bNeedsMove = bImmediateOrder || ( !pEn && flDist > flMinDist ) || ( flDist > flMaxDist );
+          			bool bAllowCombatHold = bVisibleEnemy && !bRecallNow && ( bHasOrderTarget || ( !g_bSCHasOrder && flDist < 900.0f ) );
+          			bool bNeedsMove = !bAllowCombatHold && ( bImmediateOrder || ( !pEn && flDist > flMinDist ) || ( flDist > flMaxDist ) );
           			if ( bNeedsMove )
           			{
           				if ( !bImmediateOrder && flMoved < 10.0f && flDist > 220.0f )
@@ -1317,8 +1358,9 @@ jobs:
 
           				bool bNotMoving = ( pNPC->GetAbsVelocity().Length2D() < 15.0f );
           				bool bAnchorShifted = ( vecAnchor - g_SCSummons[i].vecLastGoal ).Length() > 110.0f;
+          				bool bCooldownReady = ( gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime );
 
-          				if ( bImmediateOrder || bNotMoving || ( bAnchorShifted && gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime ) )
+          				if ( bImmediateOrder || ( bCooldownReady && !bInAttackSched && ( bNotMoving || bAnchorShifted ) ) )
           				{
           					Vector vecGoal = ( g_SCSummons[i].flStuckTime >= 2.0f )
           						? SC_FindClearFollowSpot( pPlayer, vecAnchor, vecFwd, vecRight, 3, false )
@@ -1326,7 +1368,7 @@ jobs:
 
           					static_cast<CSCNpcMoveHelper*>( pNPC )->SC_ForceGoTo( vecGoal );
           					g_SCSummons[i].vecLastGoal = vecGoal;
-          					g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 1.35f;
+          					g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + ( g_SCSummons[i].flStuckTime >= 1.8f ? 3.0f : 1.65f );
           				}
           			}
           			else
@@ -1488,7 +1530,7 @@ jobs:
           	CBaseEntity *pEnt = CreateEntityByName( szClass );
           	if ( pEnt )
           	{
-          		if ( iType == 1 ) { pEnt->KeyValue( "model", "models/combine_super_soldier.mdl" ); pEnt->KeyValue( "additionalequipment", "weapon_ar2" ); pEnt->KeyValue( "NumGrenades", "5" ); pEnt->KeyValue( "squadname", "sc_summon_squad" ); pEnt->KeyValue( "spawnflags", "8192" ); }
+          		if ( iType == 1 ) { pEnt->KeyValue( "model", "models/combine_super_soldier.mdl" ); pEnt->KeyValue( "additionalequipment", "weapon_ar2" ); pEnt->KeyValue( "NumGrenades", "5" ); pEnt->KeyValue( "spawnflags", "8448" ); }
           		else if ( iType == 3 ) { SC_CreateGunshipTracks( pPlayer ); pEnt->KeyValue( "target", "sc_gs_pt_0" ); }
           		pEnt->SetAbsOrigin( pos ); pEnt->SetAbsAngles( ang ); DispatchSpawn( pEnt ); pEnt->Activate();
           		if ( iType == 1 ) { pEnt->SetMaxHealth( 180 ); pEnt->SetHealth( 180 ); }
@@ -1639,7 +1681,7 @@ jobs:
               pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/8 Server V10 ok.")
+          print("5/8 Server V11 ok.")
 
           # =====================================================================
           # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
@@ -2536,7 +2578,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("8/8 Cliente V10 ok.")
+          print("8/8 Cliente V11 ok.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -2563,9 +2605,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V10)
+      - name: Salvar libserver.so e libclient.so (Super Combine V11)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v10-${{ inputs.arch }}
+          name: hl2-super-combine-v11-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
