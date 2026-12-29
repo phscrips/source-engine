@@ -877,7 +877,6 @@ jobs:
           	}
           	if ( !pShield ) return;
 
-          	// Posicionamento 1:1 com o escudo 3D mundial (inclui sensor de parede)
           	QAngle angShield( clamp( pPlayer->EyeAngles().x, -55.0f, 55.0f ), pPlayer->EyeAngles().y, 0.0f );
           	Vector vecFwd, vecRight, vecUp;
           	AngleVectors( angShield, &vecFwd, &vecRight, &vecUp );
@@ -1360,7 +1359,7 @@ jobs:
           print("5/8 Escudo 3D solido + Energia do Escudo server ok.")
 
           # =====================================================================
-          # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (viewrender.cpp) + HUD
+          # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (AUTO-DETECCAO DE CLASSE)
           # =====================================================================
           for vmf in ("game/shared/baseviewmodel_shared.cpp", "game/client/c_baseviewmodel.cpp"):
               if not os.path.exists(vmf): continue
@@ -1398,285 +1397,299 @@ jobs:
                       f.write(vmt)
                   break
 
-          vr_path = "game/client/viewrender.cpp"
-          with open(vr_path, "r", encoding="utf-8", errors="ignore") as f:
-              vr_txt = f.read()
+          shield_3d_code = textwrap.dedent(r"""
+          // =========================================================================
+          // ESCUDO DE ENERGIA COMBINE 3D REAL NO MUNDO DO JOGO (V7)
+          // Z-buffer real do mapa, dupla curvatura, espessura volumetrica, sem metal
+          // =========================================================================
+          static void SC_Emit3DQuad( CMeshBuilder &mb,
+              const Vector &p0, float u0, float v0, const Vector &p1, float u1, float v1,
+              const Vector &p2, float u2, float v2, const Vector &p3, float u3, float v3,
+              unsigned char r, unsigned char g, unsigned char b, unsigned char a )
+          {
+          	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, u0, v0 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p1.x, p1.y, p1.z ); mb.TexCoord2f( 0, u1, v1 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, u2, v2 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, u0, v0 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, u2, v2 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p3.x, p3.y, p3.z ); mb.TexCoord2f( 0, u3, v3 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 
-          missing_vr = [inc for inc in ('#include "KeyValues.h"', '#include "iefx.h"', '#include "dlight.h"', '#include "c_baseplayer.h"', '#include "materialsystem/imesh.h"', '#include "materialsystem/imaterial.h"') if inc not in vr_txt]
-          if missing_vr:
-              inc_str = "\n".join(missing_vr) + "\n"
-              vr_txt = vr_txt.replace('#include "tier0/memdbgon.h"', inc_str + '#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in vr_txt else inc_str + vr_txt
+          	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, u0, v0 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, u2, v2 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p1.x, p1.y, p1.z ); mb.TexCoord2f( 0, u1, v1 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, u0, v0 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p3.x, p3.y, p3.z ); mb.TexCoord2f( 0, u3, v3 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, u2, v2 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          }
 
-          if "SC_DrawWorld3DCombineShield" not in vr_txt:
-              shield_3d_code = textwrap.dedent(r"""
-              // =========================================================================
-              // ESCUDO DE ENERGIA COMBINE 3D REAL NO MUNDO DO JOGO (V7)
-              // Z-buffer real do mapa, dupla curvatura, espessura volumetrica, sem metal
-              // =========================================================================
-              static void SC_Emit3DQuad( CMeshBuilder &mb,
-                  const Vector &p0, float u0, float v0, const Vector &p1, float u1, float v1,
-                  const Vector &p2, float u2, float v2, const Vector &p3, float u3, float v3,
-                  unsigned char r, unsigned char g, unsigned char b, unsigned char a )
-              {
-              	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, u0, v0 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p1.x, p1.y, p1.z ); mb.TexCoord2f( 0, u1, v1 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, u2, v2 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, u0, v0 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, u2, v2 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p3.x, p3.y, p3.z ); mb.TexCoord2f( 0, u3, v3 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+          static Vector SC_EvalShieldSurfaceV7(
+              const Vector &origin, const Vector &vFwd, const Vector &vRight, const Vector &vUp,
+              float u, float v, float flScale, float flZOffset )
+          {
+          	float flHalfW = 22.8f * flScale;
+          	float wProfile = 1.0f - 0.16f * ( v * v ) - ( v < 0.0f ? 0.14f * ( v * v ) : 0.0f );
+          	float x = u * flHalfW * wProfile;
 
-              	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, u0, v0 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, u2, v2 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p1.x, p1.y, p1.z ); mb.TexCoord2f( 0, u1, v1 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, u0, v0 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p3.x, p3.y, p3.z ); mb.TexCoord2f( 0, u3, v3 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, u2, v2 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
-              }
+          	float yTop = ( 19.0f - 4.4f * ( u * u ) ) * flScale;
+          	float yBot = ( -24.5f + 5.6f * ( u * u ) ) * flScale;
+          	float y = yBot + ( yTop - yBot ) * ( ( v + 1.0f ) * 0.5f );
 
-              static Vector SC_EvalShieldSurfaceV7(
-                  const Vector &origin, const Vector &vFwd, const Vector &vRight, const Vector &vUp,
-                  float u, float v, float flScale, float flZOffset )
-              {
-              	// Forma organica de escudo de energia (arredondado no topo, levemente afunilado embaixo)
-              	float flHalfW = 22.8f * flScale;
-              	float wProfile = 1.0f - 0.16f * ( v * v ) - ( v < 0.0f ? 0.14f * ( v * v ) : 0.0f );
-              	float x = u * flHalfW * wProfile;
+          	float z = ( -7.8f * ( u * u ) - 2.2f * ( v * v ) ) * flScale + flZOffset;
+          	return origin + ( vRight * x ) + ( vUp * y ) + ( vFwd * z );
+          }
 
-              	float yTop = ( 19.0f - 4.4f * ( u * u ) ) * flScale;
-              	float yBot = ( -24.5f + 5.6f * ( u * u ) ) * flScale;
-              	float y = yBot + ( yTop - yBot ) * ( ( v + 1.0f ) * 0.5f );
+          static void SC_DrawWorld3DCombineShield( void )
+          {
+          	if ( !materials || !cvar || !engine ) return;
+          	static ConVar *s_pSC = NULL, *s_pSh = NULL, *s_pHit = NULL, *s_pEn = NULL;
+          	if ( !s_pSC ) s_pSC = cvar->FindVar( "mod_super_combine" );
+          	if ( !s_pSh ) s_pSh = cvar->FindVar( "mod_sc_shield" );
+          	if ( !s_pHit ) s_pHit = cvar->FindVar( "mod_sc_shield_hit" );
+          	if ( !s_pEn ) s_pEn = cvar->FindVar( "mod_sc_shield_energy" );
 
-              	// Dupla curvatura 3D (envolve o jogador como campo de forca real, nao um painel plano)
-              	float z = ( -7.8f * ( u * u ) - 2.2f * ( v * v ) ) * flScale + flZOffset;
+          	C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
+          	if ( !pLocal || !pLocal->IsAlive() ) return;
 
-              	return origin + ( vRight * x ) + ( vUp * y ) + ( vFwd * z );
-              }
+          	bool bActive = ( s_pSC && s_pSC->GetBool() && s_pSh && s_pSh->GetBool() );
+          	static float s_flDeploy = 0.0f;
+          	static float s_flSmoothDist = 38.0f;
 
-              static void SC_DrawWorld3DCombineShield( void )
-              {
-              	if ( !materials || !cvar || !engine ) return;
-              	static ConVar *s_pSC = NULL, *s_pSh = NULL, *s_pHit = NULL, *s_pEn = NULL;
-              	if ( !s_pSC ) s_pSC = cvar->FindVar( "mod_super_combine" );
-              	if ( !s_pSh ) s_pSh = cvar->FindVar( "mod_sc_shield" );
-              	if ( !s_pHit ) s_pHit = cvar->FindVar( "mod_sc_shield_hit" );
-              	if ( !s_pEn ) s_pEn = cvar->FindVar( "mod_sc_shield_energy" );
+          	float flDt = clamp( gpGlobals->frametime, 0.001f, 0.05f );
+          	s_flDeploy += ( ( bActive ? 1.0f : 0.0f ) - s_flDeploy ) * clamp( flDt * 10.5f, 0.0f, 1.0f );
+          	if ( s_flDeploy < 0.015f ) { s_flSmoothDist = 38.0f; return; }
 
-              	C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
-              	if ( !pLocal || !pLocal->IsAlive() ) return;
+          	static IMaterial *s_pEdgeMat = NULL;
+          	if ( !s_pEdgeMat )
+          	{
+          		KeyValues *kvE = new KeyValues( "UnlitGeneric" );
+          		kvE->SetString( "$basetexture", "sprites/laserbeam" );
+          		kvE->SetInt( "$additive", 1 );
+          		kvE->SetInt( "$vertexcolor", 1 );
+          		kvE->SetInt( "$vertexalpha", 1 );
+          		kvE->SetInt( "$nocull", 1 );
+          		s_pEdgeMat = materials->CreateMaterial( "__sc_world_shield_edge_v7", kvE );
+          	}
 
-              	bool bActive = ( s_pSC && s_pSC->GetBool() && s_pSh && s_pSh->GetBool() );
-              	static float s_flDeploy = 0.0f;
-              	static float s_flSmoothDist = 38.0f;
+          	IMaterial *pHL2Shield = materials->FindMaterial( "effects/combineshield/comshieldwall2", TEXTURE_GROUP_CLIENT_EFFECTS, false );
+          	if ( pHL2Shield && pHL2Shield->IsErrorMaterial() ) pHL2Shield = NULL;
 
-              	float flDt = clamp( gpGlobals->frametime, 0.001f, 0.05f );
-              	s_flDeploy += ( ( bActive ? 1.0f : 0.0f ) - s_flDeploy ) * clamp( flDt * 10.5f, 0.0f, 1.0f );
-              	if ( s_flDeploy < 0.015f ) { s_flSmoothDist = 38.0f; return; }
+          	float flEnergy = s_pEn ? s_pEn->GetFloat() : 100.0f;
+          	float flLowFlicker = ( flEnergy < 25.0f ) ? ( 0.65f + 0.35f * sinf( gpGlobals->curtime * 24.0f ) ) : 1.0f;
 
-              	// Materiais aditivos puros com texturas nativas do HL2
-              	static IMaterial *s_pEdgeMat = NULL;
-              	if ( !s_pEdgeMat )
-              	{
-              		KeyValues *kvE = new KeyValues( "UnlitGeneric" );
-              		kvE->SetString( "$basetexture", "sprites/laserbeam" );
-              		kvE->SetInt( "$additive", 1 );
-              		kvE->SetInt( "$vertexcolor", 1 );
-              		kvE->SetInt( "$vertexalpha", 1 );
-              		kvE->SetInt( "$nocull", 1 );
-              		s_pEdgeMat = materials->CreateMaterial( "__sc_world_shield_edge_v7", kvE );
-              	}
+          	float flHitAge = gpGlobals->curtime - ( s_pHit ? s_pHit->GetFloat() : -10.0f );
+          	float flHitPulse = ( flHitAge >= 0.0f && flHitAge < 0.28f ) ? ( 1.0f - ( flHitAge / 0.28f ) ) : 0.0f;
+          	float flSmooth = s_flDeploy * s_flDeploy * ( 3.0f - 2.0f * s_flDeploy );
 
-              	IMaterial *pHL2Shield = materials->FindMaterial( "effects/combineshield/comshieldwall2", TEXTURE_GROUP_CLIENT_EFFECTS, false );
-              	if ( pHL2Shield && pHL2Shield->IsErrorMaterial() ) pHL2Shield = NULL;
+          	QAngle angEye;
+          	engine->GetViewAngles( angEye );
+          	QAngle shAng( clamp( angEye.x, -55.0f, 55.0f ), angEye.y, 0.0f );
 
-              	float flEnergy = s_pEn ? s_pEn->GetFloat() : 100.0f;
-              	float flLowFlicker = ( flEnergy < 25.0f ) ? ( 0.65f + 0.35f * sinf( gpGlobals->curtime * 24.0f ) ) : 1.0f;
+          	Vector shFwd, shRight, shUp;
+          	AngleVectors( shAng, &shFwd, &shRight, &shUp );
+          	Vector vecEye = pLocal->EyePosition();
 
-              	float flHitAge = gpGlobals->curtime - ( s_pHit ? s_pHit->GetFloat() : -10.0f );
-              	float flHitPulse = ( flHitAge >= 0.0f && flHitAge < 0.28f ) ? ( 1.0f - ( flHitAge / 0.28f ) ) : 0.0f;
-              	float flSmooth = s_flDeploy * s_flDeploy * ( 3.0f - 2.0f * s_flDeploy );
+          	float flTargetDist = 38.0f;
+          	trace_t trWall;
+          	UTIL_TraceLine( vecEye, vecEye + ( shFwd * 38.0f ), MASK_SOLID_BRUSHONLY, pLocal, COLLISION_GROUP_NONE, &trWall );
+          	if ( trWall.fraction < 1.0f )
+          		flTargetDist = clamp( trWall.fraction * 38.0f - 5.0f, 18.0f, 38.0f );
+          	s_flSmoothDist += ( flTargetDist - s_flSmoothDist ) * clamp( flDt * 18.0f, 0.0f, 1.0f );
 
-              	// Posicao e angulo 3D reais no mundo (alinhado 1:1 com a entidade fisica do servidor)
-              	QAngle angEye;
-              	engine->GetViewAngles( angEye );
-              	QAngle shAng( clamp( angEye.x, -55.0f, 55.0f ), angEye.y, 0.0f );
+          	Vector shCenter = vecEye
+          		+ shFwd * ( s_flSmoothDist - flHitPulse * 2.2f )
+          		- shUp  * ( 5.5f + ( 1.0f - flSmooth ) * 6.0f );
 
-              	Vector shFwd, shRight, shUp;
-              	AngleVectors( shAng, &shFwd, &shRight, &shUp );
-              	Vector vecEye = pLocal->EyePosition();
+          	if ( effects )
+          	{
+          		dlight_t *dl = effects->CL_AllocDlight( 5456690 );
+          		if ( dl )
+          		{
+          			dl->origin = shCenter;
+          			dl->color.r = (byte)( 35 + flHitPulse * 165.0f );
+          			dl->color.g = 220; dl->color.b = 255; dl->color.exponent = 1;
+          			dl->radius = 150.0f + flHitPulse * 95.0f;
+          			dl->die = gpGlobals->curtime + 0.08f; dl->decay = 0.0f;
+          		}
+          	}
 
-              	float flTargetDist = 38.0f;
-              	trace_t trWall;
-              	UTIL_TraceLine( vecEye, vecEye + ( shFwd * 38.0f ), MASK_SOLID_BRUSHONLY, pLocal, COLLISION_GROUP_NONE, &trWall );
-              	if ( trWall.fraction < 1.0f )
-              		flTargetDist = clamp( trWall.fraction * 38.0f - 5.0f, 18.0f, 38.0f );
-              	s_flSmoothDist += ( flTargetDist - s_flSmoothDist ) * clamp( flDt * 18.0f, 0.0f, 1.0f );
+          	const int kCols = 10;
+          	const int kRows = 6;
+          	const float flScale = 0.18f + 0.82f * flSmooth;
+          	const float flThick = 2.4f * flSmooth;
 
-              	Vector shCenter = vecEye
-              		+ shFwd * ( s_flSmoothDist - flHitPulse * 2.2f )
-              		- shUp  * ( 5.5f + ( 1.0f - flSmooth ) * 6.0f );
+          	Vector vOuter[kRows + 1][kCols + 1];
+          	Vector vInner[kRows + 1][kCols + 1];
+          	for ( int r = 0; r <= kRows; r++ )
+          	{
+          		float vr = -1.0f + 2.0f * ( (float)r / kRows );
+          		for ( int c = 0; c <= kCols; c++ )
+          		{
+          			float uc = -1.0f + 2.0f * ( (float)c / kCols );
+          			vOuter[r][c] = SC_EvalShieldSurfaceV7( shCenter, shFwd, shRight, shUp, uc, vr, flScale, 0.0f );
+          			vInner[r][c] = SC_EvalShieldSurfaceV7( shCenter, shFwd, shRight, shUp, uc, vr, flScale, -flThick );
+          		}
+          	}
 
-              	// Luz dinamica ciano real no mundo iluminando o cenario proximo
-              	if ( effects )
-              	{
-              		dlight_t *dl = effects->CL_AllocDlight( 5456690 );
-              		if ( dl )
-              		{
-              			dl->origin = shCenter;
-              			dl->color.r = (byte)( 35 + flHitPulse * 165.0f );
-              			dl->color.g = 220; dl->color.b = 255; dl->color.exponent = 1;
-              			dl->radius = 150.0f + flHitPulse * 95.0f;
-              			dl->die = gpGlobals->curtime + 0.08f; dl->decay = 0.0f;
-              		}
-              	}
+          	CMatRenderContextPtr pRenderContext( materials );
+          	pRenderContext->MatrixMode( MATERIAL_MODEL );
+          	pRenderContext->PushMatrix();
+          	pRenderContext->LoadIdentity();
 
-              	const int kCols = 10;
-              	const int kRows = 6;
-              	const float flScale = 0.18f + 0.82f * flSmooth;
-              	const float flThick = 2.4f * flSmooth;
+          	if ( pHL2Shield )
+          	{
+          		float flScrollU = fmodf( gpGlobals->curtime * 0.20f, 1.0f );
+          		float flScrollV = fmodf( gpGlobals->curtime * 0.13f, 1.0f );
+          		float flWave = ( 0.84f + 0.08f * sinf( gpGlobals->curtime * 4.0f ) + flHitPulse * 0.16f ) * flLowFlicker;
 
-              	// Precalcula malha 3D (face externa e face interna para volume real)
-              	Vector vOuter[kRows + 1][kCols + 1];
-              	Vector vInner[kRows + 1][kCols + 1];
-              	for ( int r = 0; r <= kRows; r++ )
-              	{
-              		float vr = -1.0f + 2.0f * ( (float)r / kRows );
-              		for ( int c = 0; c <= kCols; c++ )
-              		{
-              			float uc = -1.0f + 2.0f * ( (float)c / kCols );
-              			vOuter[r][c] = SC_EvalShieldSurfaceV7( shCenter, shFwd, shRight, shUp, uc, vr, flScale, 0.0f );
-              			vInner[r][c] = SC_EvalShieldSurfaceV7( shCenter, shFwd, shRight, shUp, uc, vr, flScale, -flThick );
-              		}
-              	}
+          		pHL2Shield->ColorModulate( 0.40f + flHitPulse * 0.60f, 0.90f + flHitPulse * 0.10f, 1.0f );
+          		pHL2Shield->AlphaModulate( clamp( flWave * flSmooth, 0.0f, 1.0f ) );
+          		pRenderContext->Bind( pHL2Shield );
 
-              	// Renderizacao no espaco 3D normal do mundo (SEM DepthRange de viewmodel)
-              	CMatRenderContextPtr pRenderContext( materials );
-              	pRenderContext->MatrixMode( MATERIAL_MODEL );
-              	pRenderContext->PushMatrix();
-              	pRenderContext->LoadIdentity();
+          		IMesh *pOuterMesh = pRenderContext->GetDynamicMesh( true );
+          		CMeshBuilder mbO;
+          		mbO.Begin( pOuterMesh, MATERIAL_TRIANGLES, kCols * kRows * 4 );
+          		unsigned char aO = (unsigned char)clamp( (int)( 235.0f * flSmooth * flLowFlicker ), 0, 255 );
+          		for ( int r = 0; r < kRows; r++ )
+          		{
+          			float fv0 = (float)r / kRows, fv1 = (float)( r + 1 ) / kRows;
+          			for ( int c = 0; c < kCols; c++ )
+          			{
+          				float fu0 = (float)c / kCols, fu1 = (float)( c + 1 ) / kCols;
+          				SC_Emit3DQuad( mbO,
+          					vOuter[r + 1][c],     fu0 * 1.5f + flScrollU, fv1 * 1.3f + flScrollV,
+          					vOuter[r + 1][c + 1], fu1 * 1.5f + flScrollU, fv1 * 1.3f + flScrollV,
+          					vOuter[r][c + 1],     fu1 * 1.5f + flScrollU, fv0 * 1.3f + flScrollV,
+          					vOuter[r][c],         fu0 * 1.5f + flScrollU, fv0 * 1.3f + flScrollV,
+          					120, 232, 255, aO );
+          			}
+          		}
+          		mbO.End(); pOuterMesh->Draw();
 
-              	// 1) Face externa + face interna com shader oficial Combine (paralaxe 3D real)
-              	if ( pHL2Shield )
-              	{
-              		float flScrollU = fmodf( gpGlobals->curtime * 0.20f, 1.0f );
-              		float flScrollV = fmodf( gpGlobals->curtime * 0.13f, 1.0f );
-              		float flWave = ( 0.84f + 0.08f * sinf( gpGlobals->curtime * 4.0f ) + flHitPulse * 0.16f ) * flLowFlicker;
+          		pHL2Shield->AlphaModulate( clamp( ( 0.44f + flHitPulse * 0.36f ) * flSmooth * flLowFlicker, 0.0f, 1.0f ) );
+          		IMesh *pInnerMesh = pRenderContext->GetDynamicMesh( true );
+          		CMeshBuilder mbI;
+          		mbI.Begin( pInnerMesh, MATERIAL_TRIANGLES, kCols * kRows * 4 );
+          		unsigned char aI = (unsigned char)clamp( (int)( 165.0f * flSmooth * flLowFlicker ), 0, 255 );
+          		for ( int r = 0; r < kRows; r++ )
+          		{
+          			float fv0 = (float)r / kRows, fv1 = (float)( r + 1 ) / kRows;
+          			for ( int c = 0; c < kCols; c++ )
+          			{
+          				float fu0 = (float)c / kCols, fu1 = (float)( c + 1 ) / kCols;
+          				SC_Emit3DQuad( mbI,
+          					vInner[r + 1][c],     fu0 * 1.2f - flScrollU * 0.7f, 1.0f - fv1 * 1.1f - flScrollV,
+          					vInner[r + 1][c + 1], fu1 * 1.2f - flScrollU * 0.7f, 1.0f - fv1 * 1.1f - flScrollV,
+          					vInner[r][c + 1],     fu1 * 1.2f - flScrollU * 0.7f, 1.0f - fv0 * 1.1f - flScrollV,
+          					vInner[r][c],         fu0 * 1.2f - flScrollU * 0.7f, 1.0f - fv0 * 1.1f - flScrollV,
+          					85, 215, 255, aI );
+          			}
+          		}
+          		mbI.End(); pInnerMesh->Draw();
 
-              		pHL2Shield->ColorModulate( 0.40f + flHitPulse * 0.60f, 0.90f + flHitPulse * 0.10f, 1.0f );
-              		pHL2Shield->AlphaModulate( clamp( flWave * flSmooth, 0.0f, 1.0f ) );
-              		pRenderContext->Bind( pHL2Shield );
+          		pHL2Shield->ColorModulate( 1.0f, 1.0f, 1.0f );
+          		pHL2Shield->AlphaModulate( 1.0f );
+          	}
 
-              		IMesh *pOuterMesh = pRenderContext->GetDynamicMesh( true );
-              		CMeshBuilder mbO;
-              		mbO.Begin( pOuterMesh, MATERIAL_TRIANGLES, kCols * kRows * 4 );
-              		unsigned char aO = (unsigned char)clamp( (int)( 235.0f * flSmooth * flLowFlicker ), 0, 255 );
-              		for ( int r = 0; r < kRows; r++ )
-              		{
-              			float fv0 = (float)r / kRows, fv1 = (float)( r + 1 ) / kRows;
-              			for ( int c = 0; c < kCols; c++ )
-              			{
-              				float fu0 = (float)c / kCols, fu1 = (float)( c + 1 ) / kCols;
-              				SC_Emit3DQuad( mbO,
-              					vOuter[r + 1][c],     fu0 * 1.5f + flScrollU, fv1 * 1.3f + flScrollV,
-              					vOuter[r + 1][c + 1], fu1 * 1.5f + flScrollU, fv1 * 1.3f + flScrollV,
-              					vOuter[r][c + 1],     fu1 * 1.5f + flScrollU, fv0 * 1.3f + flScrollV,
-              					vOuter[r][c],         fu0 * 1.5f + flScrollU, fv0 * 1.3f + flScrollV,
-              					120, 232, 255, aO );
-              			}
-              		}
-              		mbO.End(); pOuterMesh->Draw();
+          	if ( s_pEdgeMat )
+          	{
+          		pRenderContext->Bind( s_pEdgeMat );
+          		IMesh *pRimMesh = pRenderContext->GetDynamicMesh( true );
+          		CMeshBuilder mbR;
+          		mbR.Begin( pRimMesh, MATERIAL_TRIANGLES, ( kCols * 2 + kRows * 2 ) * 4 );
 
-              		pHL2Shield->AlphaModulate( clamp( ( 0.44f + flHitPulse * 0.36f ) * flSmooth * flLowFlicker, 0.0f, 1.0f ) );
-              		IMesh *pInnerMesh = pRenderContext->GetDynamicMesh( true );
-              		CMeshBuilder mbI;
-              		mbI.Begin( pInnerMesh, MATERIAL_TRIANGLES, kCols * kRows * 4 );
-              		unsigned char aI = (unsigned char)clamp( (int)( 165.0f * flSmooth * flLowFlicker ), 0, 255 );
-              		for ( int r = 0; r < kRows; r++ )
-              		{
-              			float fv0 = (float)r / kRows, fv1 = (float)( r + 1 ) / kRows;
-              			for ( int c = 0; c < kCols; c++ )
-              			{
-              				float fu0 = (float)c / kCols, fu1 = (float)( c + 1 ) / kCols;
-              				SC_Emit3DQuad( mbI,
-              					vInner[r + 1][c],     fu0 * 1.2f - flScrollU * 0.7f, 1.0f - fv1 * 1.1f - flScrollV,
-              					vInner[r + 1][c + 1], fu1 * 1.2f - flScrollU * 0.7f, 1.0f - fv1 * 1.1f - flScrollV,
-              					vInner[r][c + 1],     fu1 * 1.2f - flScrollU * 0.7f, 1.0f - fv0 * 1.1f - flScrollV,
-              					vInner[r][c],         fu0 * 1.2f - flScrollU * 0.7f, 1.0f - fv0 * 1.1f - flScrollV,
-              					85, 215, 255, aI );
-              			}
-              		}
-              		mbI.End(); pInnerMesh->Draw();
+          		unsigned char rB = (unsigned char)clamp( (int)( 65 + flHitPulse * 190.0f ), 0, 255 );
+          		unsigned char gB = 232, bB = 255;
+          		unsigned char aB = (unsigned char)clamp( (int)( ( 215.0f + flHitPulse * 40.0f ) * flSmooth * flLowFlicker ), 0, 255 );
+          		float flS = fmodf( gpGlobals->curtime * 0.50f, 1.0f );
 
-              		pHL2Shield->ColorModulate( 1.0f, 1.0f, 1.0f );
-              		pHL2Shield->AlphaModulate( 1.0f );
-              	}
+          		for ( int c = 0; c < kCols; c++ )
+          		{
+          			float f0 = (float)c / kCols, f1 = (float)( c + 1 ) / kCols;
+          			SC_Emit3DQuad( mbR, vOuter[kRows][c], f0 + flS, 0.0f, vOuter[kRows][c + 1], f1 + flS, 0.0f, vInner[kRows][c + 1], f1 + flS, 1.0f, vInner[kRows][c], f0 + flS, 1.0f, rB, gB, bB, aB );
+          			SC_Emit3DQuad( mbR, vInner[0][c],     f0 - flS, 0.0f, vInner[0][c + 1],     f1 - flS, 0.0f, vOuter[0][c + 1],     f1 - flS, 1.0f, vOuter[0][c],     f0 - flS, 1.0f, rB, gB, bB, aB );
+          		}
+          		for ( int r = 0; r < kRows; r++ )
+          		{
+          			float f0 = (float)r / kRows, f1 = (float)( r + 1 ) / kRows;
+          			SC_Emit3DQuad( mbR, vInner[r + 1][0],     f1 + flS, 0.0f, vOuter[r + 1][0],     f1 + flS, 1.0f, vOuter[r][0],     f0 + flS, 1.0f, vInner[r][0],     f0 + flS, 0.0f, rB, gB, bB, aB );
+          			SC_Emit3DQuad( mbR, vOuter[r + 1][kCols], f1 - flS, 0.0f, vInner[r + 1][kCols], f1 - flS, 1.0f, vInner[r][kCols], f0 - flS, 1.0f, vOuter[r][kCols], f0 - flS, 0.0f, rB, gB, bB, aB );
+          		}
+          		mbR.End(); pRimMesh->Draw();
+          	}
 
-              	// 2) Parede volumetrica 3D nas bordas (liga face externa e interna formando espessura real)
-              	if ( s_pEdgeMat )
-              	{
-              		pRenderContext->Bind( s_pEdgeMat );
-              		IMesh *pRimMesh = pRenderContext->GetDynamicMesh( true );
-              		CMeshBuilder mbR;
-              		mbR.Begin( pRimMesh, MATERIAL_TRIANGLES, ( kCols * 2 + kRows * 2 ) * 4 );
+          	pRenderContext->PopMatrix();
+          }
+          """)
 
-              		unsigned char rB = (unsigned char)clamp( (int)( 65 + flHitPulse * 190.0f ), 0, 255 );
-              		unsigned char gB = 232, bB = 255;
-              		unsigned char aB = (unsigned char)clamp( (int)( ( 215.0f + flHitPulse * 40.0f ) * flSmooth * flLowFlicker ), 0, 255 );
-              		float flS = fmodf( gpGlobals->curtime * 0.50f, 1.0f );
+          view_candidates = []
+          for p in ["game/client/viewrender.cpp", "game/client/view_scene.cpp"] + sorted(glob.glob("game/client/view*.cpp")):
+              if os.path.exists(p) and p not in view_candidates:
+                  view_candidates.append(p)
 
-              		// Borda superior e inferior com espessura 3D real
-              		for ( int c = 0; c < kCols; c++ )
-              		{
-              			float f0 = (float)c / kCols, f1 = (float)( c + 1 ) / kCols;
-              			SC_Emit3DQuad( mbR, vOuter[kRows][c], f0 + flS, 0.0f, vOuter[kRows][c + 1], f1 + flS, 0.0f, vInner[kRows][c + 1], f1 + flS, 1.0f, vInner[kRows][c], f0 + flS, 1.0f, rB, gB, bB, aB );
-              			SC_Emit3DQuad( mbR, vInner[0][c],     f0 - flS, 0.0f, vInner[0][c + 1],     f1 - flS, 0.0f, vOuter[0][c + 1],     f1 - flS, 1.0f, vOuter[0][c],     f0 - flS, 1.0f, rB, gB, bB, aB );
-              		}
-              		// Bordas esquerda e direita com espessura 3D real
-              		for ( int r = 0; r < kRows; r++ )
-              		{
-              			float f0 = (float)r / kRows, f1 = (float)( r + 1 ) / kRows;
-              			SC_Emit3DQuad( mbR, vInner[r + 1][0],     f1 + flS, 0.0f, vOuter[r + 1][0],     f1 + flS, 1.0f, vOuter[r][0],     f0 + flS, 1.0f, vInner[r][0],     f0 + flS, 0.0f, rB, gB, bB, aB );
-              			SC_Emit3DQuad( mbR, vOuter[r + 1][kCols], f1 - flS, 0.0f, vInner[r + 1][kCols], f1 - flS, 1.0f, vInner[r][kCols], f0 - flS, 1.0f, vOuter[r][kCols], f0 - flS, 0.0f, rB, gB, bB, aB );
-              		}
-              		mbR.End(); pRimMesh->Draw();
-              	}
+          hook_patterns = [
+              r'(void\s+(\w+)::DrawTranslucentRenderables\s*\(([^)]*)\)\s*\{)',
+              r'(void\s+(\w+)::DrawWorldAndEntities\s*\(([^)]*)\)\s*\{)',
+          ]
 
-              	pRenderContext->PopMatrix();
-              }
-              """)
+          world_shield_patched = False
+          for pat in hook_patterns:
+              for cand in view_candidates:
+                  with open(cand, "r", encoding="utf-8", errors="ignore") as f:
+                      vt = f.read()
+                  m_hook = re.search(pat, vt)
+                  if not m_hook:
+                      continue
+                  if "SC_DrawWorld3DCombineShield" in vt:
+                      world_shield_patched = True
+                      break
 
-              m_dtr = re.search(r'(void\s+CViewRender::DrawTranslucentRenderables\s*\(([^)]*)\)\s*\{)', vr_txt)
-              if m_dtr:
-                  raw_params = m_dtr.group(2).strip()
-                  param_names = []
+                  cls_name = m_hook.group(2)
+                  raw_params = m_hook.group(3).strip()
+                  bool_params = []
                   if raw_params and raw_params != "void":
                       for part in raw_params.split(","):
-                          tokens = re.findall(r'[A-Za-z_]\w*', part.split("=")[0])
-                          if tokens:
-                              param_names.append(tokens[-1])
-                  if len(param_names) >= 2:
-                      call_line = f"\n\tif ( !{param_names[0]} && !{param_names[1]} ) SC_DrawWorld3DCombineShield();\n"
-                  elif len(param_names) == 1:
-                      call_line = f"\n\tif ( !{param_names[0]} ) SC_DrawWorld3DCombineShield();\n"
+                          p_clean = part.split("=")[0].strip()
+                          if re.search(r'\bbool\b', p_clean):
+                              tokens = re.findall(r'[A-Za-z_]\w*', p_clean)
+                              if tokens:
+                                  bool_params.append(tokens[-1])
+
+                  if bool_params and "DrawTranslucentRenderables" in m_hook.group(1):
+                      cond = " && ".join(f"!{bp}" for bp in bool_params)
+                      call_line = f"\n\tif ( {cond} ) SC_DrawWorld3DCombineShield();\n"
                   else:
                       call_line = "\n\tSC_DrawWorld3DCombineShield();\n"
 
-                  vr_txt = vr_txt[:m_dtr.start()] + shield_3d_code + "\n" + vr_txt[m_dtr.start():]
-                  m_dtr2 = re.search(r'void\s+CViewRender::DrawTranslucentRenderables\s*\([^)]*\)\s*\{', vr_txt)
-                  b_start = vr_txt.find("{", m_dtr2.end() - 1)
+                  req_incs = ('#include "KeyValues.h"', '#include "iefx.h"', '#include "dlight.h"', '#include "c_baseplayer.h"', '#include "materialsystem/imesh.h"', '#include "materialsystem/imaterial.h"')
+                  miss_v = [inc for inc in req_incs if inc not in vt]
+                  if miss_v:
+                      inc_s = "\n".join(miss_v) + "\n"
+                      vt = vt.replace('#include "tier0/memdbgon.h"', inc_s + '#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in vt else inc_s + vt
+
+                  m_hook2 = re.search(pat, vt)
+                  vt = vt[:m_hook2.start()] + shield_3d_code + "\n" + vt[m_hook2.start():]
+                  m_hook3 = re.search(pat, vt)
+                  b_start = vt.find("{", m_hook3.end() - 1)
                   depth, idx = 0, b_start
-                  while idx < len(vr_txt):
-                      if vr_txt[idx] == "{": depth += 1
-                      elif vr_txt[idx] == "}":
+                  while idx < len(vt):
+                      if vt[idx] == "{": depth += 1
+                      elif vt[idx] == "}":
                           depth -= 1
                           if depth == 0:
-                              vr_txt = vr_txt[:idx] + call_line + vr_txt[idx:]
+                              vt = vt[:idx] + call_line + vt[idx:]
                               break
                       idx += 1
-                  with open(vr_path, "w", encoding="utf-8") as f:
-                      f.write(vr_txt)
-                  print(f"6/8 Escudo 3D Mundial V7 aplicado em DrawTranslucentRenderables({raw_params}).")
-              else:
-                  raise RuntimeError("DrawTranslucentRenderables nao encontrado em viewrender.cpp")
+
+                  with open(cand, "w", encoding="utf-8") as f:
+                      f.write(vt)
+                  print(f"6/8 Escudo 3D Mundial V7 aplicado em {cand} -> {cls_name}({raw_params}).")
+                  world_shield_patched = True
+                  break
+              if world_shield_patched:
+                  break
+
+          if not world_shield_patched:
+              raise RuntimeError("Nenhuma funcao DrawTranslucentRenderables/DrawWorldAndEntities encontrada em game/client/view*.cpp")
 
           cyan_helper = textwrap.dedent(r"""
           static bool SC_IsHudCyanActive( void )
