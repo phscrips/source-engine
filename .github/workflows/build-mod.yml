@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V5
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V6
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -166,10 +166,7 @@ jobs:
           missing_inc = [inc for inc in needed_includes if inc not in txt]
           if missing_inc:
               inc_block = "\n".join(missing_inc) + "\n"
-              if '#include "weapon_ar2.h"' in txt:
-                  txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + inc_block, 1)
-              else:
-                  txt = inc_block + txt
+              txt = txt.replace('#include "weapon_ar2.h"', '#include "weapon_ar2.h"\n' + inc_block, 1) if '#include "weapon_ar2.h"' in txt else inc_block + txt
 
           concussive_decl = (
               "#define HAS_NATIVE_CONCUSSIVE_BLAST 1\n"
@@ -229,12 +226,7 @@ jobs:
                   txt = new_txt
 
           if "UpdateWarpCannonEffects();" not in txt:
-              txt = re.sub(
-                  r'(void\s+CWeaponAR2::ItemPostFrame\s*\([^)]*\)\s*\{)',
-                  r'\1\n\tUpdateWarpCannonEffects();\n',
-                  txt,
-                  count=1
-              )
+              txt = re.sub(r'(void\s+CWeaponAR2::ItemPostFrame\s*\([^)]*\)\s*\{)', r'\1\n\tUpdateWarpCannonEffects();\n', txt, count=1)
 
           txt = re.sub(r'(?<![a-zA-Z0-9_.:>-])PrecacheSound\s*\(', 'enginesound->PrecacheSound(', txt)
           precache_add = textwrap.dedent(r"""
@@ -258,158 +250,90 @@ jobs:
           warp_toggle_code = textwrap.dedent(r"""
           static Vector GetWarpMuzzlePos( CBasePlayer *pPlayer )
           {
-          	Vector vecSrc = pPlayer->Weapon_ShootPosition();
-          	Vector vecForward, vecRight, vecUp;
+          	Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecForward, vecRight, vecUp;
           	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
           	Vector vecMuzzle = vecSrc + ( vecForward * 26.0f ) + ( vecRight * 10.2f ) - ( vecUp * 7.0f );
           	trace_t trWall;
           	UTIL_TraceLine( vecSrc, vecMuzzle, MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trWall );
-          	if ( trWall.fraction < 1.0f )
-          		return trWall.endpos - ( vecForward * 2.5f );
-          	return vecMuzzle;
+          	return ( trWall.fraction < 1.0f ) ? ( trWall.endpos - vecForward * 2.5f ) : vecMuzzle;
           }
 
           void CWeaponAR2::SecondaryAttack( void )
           {
-          	if ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() )
-          		return;
-          	if ( m_bShotDelayed )
-          		return;
+          	if ( ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() ) || m_bShotDelayed ) return;
           	CBasePlayer *pPlayer = ToBasePlayer( GetOwner() );
-          	if ( !pPlayer )
-          		return;
-          	if ( pPlayer->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
-          	{
-          		WeaponSound( EMPTY );
-          		m_flNextSecondaryAttack = gpGlobals->curtime + 0.5f;
-          		return;
-          	}
+          	if ( !pPlayer ) return;
+          	if ( pPlayer->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 ) { WeaponSound( EMPTY ); m_flNextSecondaryAttack = gpGlobals->curtime + 0.5f; return; }
           	if ( !mod_warp_cannon.GetBool() )
           	{
-          		m_bWarpShotActive = false;
-          		m_flWarpCooldownEnd = 0.0f;
-          		StopWarpChargeEffect();
-          		m_bShotDelayed = true;
-          		m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flDelayedFire = gpGlobals->curtime + 0.5f;
-          		SendWeaponAnim( ACT_VM_FIDGET );
-          		WeaponSound( SPECIAL1 );
-          		return;
+          		m_bWarpShotActive = false; m_flWarpCooldownEnd = 0.0f; StopWarpChargeEffect();
+          		m_bShotDelayed = true; m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flDelayedFire = gpGlobals->curtime + 0.5f;
+          		SendWeaponAnim( ACT_VM_FIDGET ); WeaponSound( SPECIAL1 ); return;
           	}
-          	m_bWarpShotActive = true;
-          	m_bShotDelayed = true;
-          	m_bWarpDarkStarted = false;
-          	m_bWarpBlueStarted = false;
-          	m_bWarpPhase2Started = false;
-          	m_flWarpCooldownEnd = 0.0f;
-          	m_flWarpChargeStart = gpGlobals->curtime;
-          	m_flNextChargeShake = gpGlobals->curtime + 0.35f;
-          	m_flDelayedFire = gpGlobals->curtime + WARP_CHARGE_TIME;
-          	m_flNextPrimaryAttack = m_flDelayedFire + 0.65f;
-          	m_flNextSecondaryAttack = m_flDelayedFire + 1.90f;
-          	SendWeaponAnim( ACT_VM_FIDGET );
-          	EmitSound( "npc/strider/charging.wav" );
-          	StartWarpChargeEffect( pPlayer );
+          	m_bWarpShotActive = true; m_bShotDelayed = true; m_bWarpDarkStarted = m_bWarpBlueStarted = m_bWarpPhase2Started = false;
+          	m_flWarpCooldownEnd = 0.0f; m_flWarpChargeStart = gpGlobals->curtime; m_flNextChargeShake = gpGlobals->curtime + 0.35f;
+          	m_flDelayedFire = gpGlobals->curtime + WARP_CHARGE_TIME; m_flNextPrimaryAttack = m_flDelayedFire + 0.65f; m_flNextSecondaryAttack = m_flDelayedFire + 1.90f;
+          	SendWeaponAnim( ACT_VM_FIDGET ); EmitSound( "npc/strider/charging.wav" ); StartWarpChargeEffect( pPlayer );
           }
 
           void CWeaponAR2::StartWarpChargeEffect( CBasePlayer *pPlayer )
           {
           	StopWarpChargeEffect();
-          	Vector vecForward, vecRight, vecUp;
-          	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
-          	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
-          	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, vecMuzzle + ( vecForward * 3.0f ), false );
-          	if ( pPinch )
-          	{
-          		pPinch->SetMoveType( MOVETYPE_NONE );
-          		pPinch->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
-          		pPinch->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone );
-          		pPinch->SetScale( 0.075f );
-          		m_hWarpPinchSprite = pPinch;
-          	}
+          	Vector vecForward, vecRight, vecUp; pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
+          	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, GetWarpMuzzlePos( pPlayer ) + vecForward * 3.0f, false );
+          	if ( pPinch ) { pPinch->SetMoveType( MOVETYPE_NONE ); pPinch->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pPinch->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone ); pPinch->SetScale( 0.075f ); m_hWarpPinchSprite = pPinch; }
           }
 
           void CWeaponAR2::StopWarpChargeEffect( void )
           {
           	EHANDLE *handles[] = { &m_hWarpChargeSprite, &m_hWarpPinchSprite, &m_hWarpBlackSprite, &m_hWarpBlackAuraSprite, &m_hWarpHaloSprite, &m_hWarpMidHaloSprite, &m_hWarpCoreSprite, &m_hWarpGuideBeam, &m_hWarpLight };
-          	for ( int i = 0; i < 9; i++ )
-          	{
-          		if ( handles[i]->Get() )
-          		{
-          			UTIL_Remove( handles[i]->Get() );
-          			*(handles[i]) = NULL;
-          		}
-          	}
+          	for ( int i = 0; i < 9; i++ ) if ( handles[i]->Get() ) { UTIL_Remove( handles[i]->Get() ); *(handles[i]) = NULL; }
           }
 
           void CWeaponAR2::UpdateWarpCannonEffects( void )
           {
           	CBasePlayer *pPlayer = ToBasePlayer( GetOwner() );
-          	if ( !pPlayer )
-          		return;
+          	if ( !pPlayer ) return;
           	if ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() && m_bShotDelayed )
           	{
-          		m_bShotDelayed = false;
-          		if ( m_bWarpShotActive ) StopSound( "npc/strider/charging.wav" );
-          		m_bWarpShotActive = false;
-          		m_flWarpCooldownEnd = 0.0f;
-          		StopWarpChargeEffect();
-          		return;
+          		m_bShotDelayed = false; if ( m_bWarpShotActive ) StopSound( "npc/strider/charging.wav" );
+          		m_bWarpShotActive = false; m_flWarpCooldownEnd = 0.0f; StopWarpChargeEffect(); return;
           	}
-          	Vector vecForward, vecRight, vecUp;
-          	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
+          	Vector vecForward, vecRight, vecUp; pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
           	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
-
           	if ( m_bShotDelayed && m_bWarpShotActive )
           	{
           		float flElapsed = gpGlobals->curtime - m_flWarpChargeStart;
           		if ( gpGlobals->curtime >= m_flNextChargeShake )
           		{
           			m_flNextChargeShake = gpGlobals->curtime + 0.08f;
-          			float flIntensity = clamp( flElapsed / WARP_CHARGE_TIME, 0.1f, 1.0f ) * 0.35f;
-          			pPlayer->ViewPunch( QAngle( random->RandomFloat( -flIntensity, flIntensity ), random->RandomFloat( -flIntensity, flIntensity ), 0.0f ) );
+          			float flI = clamp( flElapsed / WARP_CHARGE_TIME, 0.1f, 1.0f ) * 0.35f;
+          			pPlayer->ViewPunch( QAngle( random->RandomFloat( -flI, flI ), random->RandomFloat( -flI, flI ), 0.0f ) );
           		}
           		if ( m_hWarpPinchSprite.Get() )
           		{
           			if ( flElapsed >= WARP_PINCH_END ) { UTIL_Remove( m_hWarpPinchSprite.Get() ); m_hWarpPinchSprite = NULL; }
-          			else
-          			{
-          				float flPinchFrac = clamp( flElapsed / WARP_PINCH_END, 0.0f, 1.0f );
-          				CSprite *pPinch = static_cast<CSprite*>( m_hWarpPinchSprite.Get() );
-          				pPinch->SetAbsOrigin( vecMuzzle + ( vecForward * 3.0f ) );
-          				pPinch->SetScale( 0.075f - flPinchFrac * 0.06f );
-          			}
+          			else { CSprite *p = static_cast<CSprite*>( m_hWarpPinchSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 3.0f ); p->SetScale( 0.075f - clamp( flElapsed / WARP_PINCH_END, 0.0f, 1.0f ) * 0.06f ); }
           		}
           		if ( flElapsed >= WARP_DARK_START && flElapsed < WARP_DARK_END )
           		{
           			if ( !m_bWarpDarkStarted )
           			{
           				m_bWarpDarkStarted = true;
-          				CSprite *pBlackAura = CSprite::SpriteCreate( WARP_BLACK_AURA_MAT, vecMuzzle + ( vecForward * 2.0f ), false );
-          				if ( pBlackAura ) { pBlackAura->SetMoveType( MOVETYPE_NONE ); pBlackAura->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pBlackAura->SetTransparency( kRenderTransTexture, 4, 6, 16, 20, kRenderFxNone ); pBlackAura->SetBrightness( 20 ); pBlackAura->SetScale( 0.10f ); m_hWarpBlackAuraSprite = pBlackAura; }
-          				CSprite *pBlack = CSprite::SpriteCreate( WARP_BLACK_MAT, vecMuzzle, false );
-          				if ( pBlack ) { pBlack->SetMoveType( MOVETYPE_NONE ); pBlack->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pBlack->SetTransparency( kRenderTransTexture, 4, 6, 18, 25, kRenderFxNone ); pBlack->SetBrightness( 25 ); pBlack->SetScale( 0.06f ); m_hWarpBlackSprite = pBlack; }
+          				CSprite *pBA = CSprite::SpriteCreate( WARP_BLACK_AURA_MAT, vecMuzzle + vecForward * 2.0f, false );
+          				if ( pBA ) { pBA->SetMoveType( MOVETYPE_NONE ); pBA->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pBA->SetTransparency( kRenderTransTexture, 4, 6, 16, 20, kRenderFxNone ); pBA->SetBrightness( 20 ); pBA->SetScale( 0.10f ); m_hWarpBlackAuraSprite = pBA; }
+          				CSprite *pB = CSprite::SpriteCreate( WARP_BLACK_MAT, vecMuzzle, false );
+          				if ( pB ) { pB->SetMoveType( MOVETYPE_NONE ); pB->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pB->SetTransparency( kRenderTransTexture, 4, 6, 18, 25, kRenderFxNone ); pB->SetBrightness( 25 ); pB->SetScale( 0.06f ); m_hWarpBlackSprite = pB; }
           			}
-          			float flCoreScale = 0.06f, flAuraScale = 0.10f;
-          			int iCoreAlpha = 25, iAuraAlpha = 20;
-          			if ( flElapsed <= WARP_DARK_PEAK )
-          			{
-          				float flDarkIn = clamp( (flElapsed - WARP_DARK_START) / (WARP_DARK_PEAK - WARP_DARK_START), 0.0f, 1.0f );
-          				flCoreScale = 0.06f + flDarkIn * 0.21f; flAuraScale = 0.10f + flDarkIn * 0.36f;
-          				iCoreAlpha = (int)( 25.0f + flDarkIn * 185.0f ); iAuraAlpha = (int)( 20.0f + flDarkIn * 130.0f );
-          			}
-          			else
-          			{
-          				float flDarkExpand = clamp( (flElapsed - WARP_DARK_PEAK) / (WARP_DARK_END - WARP_DARK_PEAK), 0.0f, 1.0f );
-          				float flDarkFade = 1.0f - flDarkExpand;
-          				flCoreScale = 0.27f + flDarkExpand * 0.20f; flAuraScale = 0.46f + flDarkExpand * 0.38f;
-          				iCoreAlpha = clamp( (int)( 210.0f * flDarkFade ), 1, 210 ); iAuraAlpha = clamp( (int)( 150.0f * flDarkFade ), 1, 150 );
-          			}
-          			if ( m_hWarpBlackAuraSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackAuraSprite.Get() ); p->SetAbsOrigin( vecMuzzle + ( vecForward * 2.0f ) ); p->SetScale( flAuraScale ); p->SetTransparency( kRenderTransTexture, 4, 6, 16, iAuraAlpha, kRenderFxNone ); p->SetBrightness( iAuraAlpha ); }
-          			if ( m_hWarpBlackSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( flCoreScale ); p->SetTransparency( kRenderTransTexture, 4, 6, 18, iCoreAlpha, kRenderFxNone ); p->SetBrightness( iCoreAlpha ); }
+          			float flCS = 0.06f, flAS = 0.10f; int iCA = 25, iAA = 20;
+          			if ( flElapsed <= WARP_DARK_PEAK ) { float f = clamp( (flElapsed - WARP_DARK_START) / (WARP_DARK_PEAK - WARP_DARK_START), 0.0f, 1.0f ); flCS = 0.06f + f * 0.21f; flAS = 0.10f + f * 0.36f; iCA = (int)( 25.0f + f * 185.0f ); iAA = (int)( 20.0f + f * 130.0f ); }
+          			else { float f = clamp( (flElapsed - WARP_DARK_PEAK) / (WARP_DARK_END - WARP_DARK_PEAK), 0.0f, 1.0f ); flCS = 0.27f + f * 0.20f; flAS = 0.46f + f * 0.38f; iCA = clamp( (int)( 210.0f * (1.0f - f) ), 1, 210 ); iAA = clamp( (int)( 150.0f * (1.0f - f) ), 1, 150 ); }
+          			if ( m_hWarpBlackAuraSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackAuraSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.0f ); p->SetScale( flAS ); p->SetTransparency( kRenderTransTexture, 4, 6, 16, iAA, kRenderFxNone ); p->SetBrightness( iAA ); }
+          			if ( m_hWarpBlackSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( flCS ); p->SetTransparency( kRenderTransTexture, 4, 6, 18, iCA, kRenderFxNone ); p->SetBrightness( iCA ); }
           		}
           		else if ( flElapsed >= WARP_DARK_END )
           		{
-          			if ( m_hWarpBlackSprite.Get() )     { UTIL_Remove( m_hWarpBlackSprite.Get() );     m_hWarpBlackSprite = NULL; }
+          			if ( m_hWarpBlackSprite.Get() ) { UTIL_Remove( m_hWarpBlackSprite.Get() ); m_hWarpBlackSprite = NULL; }
           			if ( m_hWarpBlackAuraSprite.Get() ) { UTIL_Remove( m_hWarpBlackAuraSprite.Get() ); m_hWarpBlackAuraSprite = NULL; }
           		}
           		if ( flElapsed >= WARP_BLUE_START )
@@ -417,75 +341,55 @@ jobs:
           			if ( !m_bWarpBlueStarted )
           			{
           				m_bWarpBlueStarted = true;
-          				CSprite *pHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + ( vecForward * 2.5f ), false );
-          				if ( pHalo ) { pHalo->SetMoveType( MOVETYPE_NONE ); pHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pHalo->SetTransparency( kRenderTransAdd, 32, 62, 255, 110, kRenderFxNoDissipation ); pHalo->SetBrightness( 110 ); pHalo->SetScale( 0.85f ); m_hWarpHaloSprite = pHalo; }
-          				CSprite *pMidHalo = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + ( vecForward * 1.5f ), false );
-          				if ( pMidHalo ) { pMidHalo->SetMoveType( MOVETYPE_NONE ); pMidHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pMidHalo->SetTransparency( kRenderTransAdd, 75, 130, 255, 130, kRenderFxNoDissipation ); pMidHalo->SetBrightness( 130 ); pMidHalo->SetScale( 0.35f ); m_hWarpMidHaloSprite = pMidHalo; }
-          				CBaseEntity *pLight = CreateEntityByName( "light_dynamic" );
-          				if ( pLight ) { pLight->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) ); pLight->KeyValue( "_light", "28 72 255 255" ); pLight->KeyValue( "distance", "110" ); pLight->KeyValue( "brightness", "1" ); pLight->KeyValue( "style", "0" ); DispatchSpawn( pLight ); pLight->Activate(); pLight->AcceptInput( "TurnOn", this, this, variant_t(), 0 ); m_hWarpLight = pLight; }
+          				CSprite *pH = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + vecForward * 2.5f, false );
+          				if ( pH ) { pH->SetMoveType( MOVETYPE_NONE ); pH->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pH->SetTransparency( kRenderTransAdd, 32, 62, 255, 110, kRenderFxNoDissipation ); pH->SetBrightness( 110 ); pH->SetScale( 0.85f ); m_hWarpHaloSprite = pH; }
+          				CSprite *pMH = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + vecForward * 1.5f, false );
+          				if ( pMH ) { pMH->SetMoveType( MOVETYPE_NONE ); pMH->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pMH->SetTransparency( kRenderTransAdd, 75, 130, 255, 130, kRenderFxNoDissipation ); pMH->SetBrightness( 130 ); pMH->SetScale( 0.35f ); m_hWarpMidHaloSprite = pMH; }
+          				CBaseEntity *pL = CreateEntityByName( "light_dynamic" );
+          				if ( pL ) { pL->SetAbsOrigin( vecMuzzle + vecForward * 12.0f ); pL->KeyValue( "_light", "28 72 255 255" ); pL->KeyValue( "distance", "110" ); pL->KeyValue( "brightness", "1" ); pL->KeyValue( "style", "0" ); DispatchSpawn( pL ); pL->Activate(); pL->AcceptInput( "TurnOn", this, this, variant_t(), 0 ); m_hWarpLight = pL; }
           			}
-          			float flBlueFrac = clamp( (flElapsed - WARP_BLUE_START) / (WARP_CHARGE_TIME - WARP_BLUE_START), 0.0f, 1.0f );
-          			int iBlueBright = (int)( 110.0f + clamp( flBlueFrac * 2.5f, 0.0f, 1.0f ) * 145.0f );
-          			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + ( vecForward * 2.5f ) ); p->SetScale( 0.85f + flBlueFrac * 1.90f ); p->SetBrightness( iBlueBright ); }
-          			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + ( vecForward * 1.5f ) ); p->SetScale( 0.35f + flBlueFrac * 0.78f ); p->SetBrightness( iBlueBright ); }
-          			if ( m_hWarpLight.Get() ) m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
+          			float f = clamp( (flElapsed - WARP_BLUE_START) / (WARP_CHARGE_TIME - WARP_BLUE_START), 0.0f, 1.0f );
+          			int iBr = (int)( 110.0f + clamp( f * 2.5f, 0.0f, 1.0f ) * 145.0f );
+          			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.5f ); p->SetScale( 0.85f + f * 1.90f ); p->SetBrightness( iBr ); }
+          			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.5f ); p->SetScale( 0.35f + f * 0.78f ); p->SetBrightness( iBr ); }
+          			if ( m_hWarpLight.Get() ) m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + vecForward * 12.0f );
           		}
           		if ( flElapsed >= WARP_PHASE2_START )
           		{
-          			float flPhase2Frac = clamp( (flElapsed - WARP_PHASE2_START) / (WARP_CHARGE_TIME - WARP_PHASE2_START), 0.0f, 1.0f );
+          			float f = clamp( (flElapsed - WARP_PHASE2_START) / (WARP_CHARGE_TIME - WARP_PHASE2_START), 0.0f, 1.0f );
           			if ( !m_bWarpPhase2Started )
           			{
           				m_bWarpPhase2Started = true;
-          				CSprite *pFlare = CSprite::SpriteCreate( WARP_MUZZLE_MAT, vecMuzzle + ( vecForward * 1.0f ), false );
-          				if ( pFlare ) { pFlare->SetMoveType( MOVETYPE_NONE ); pFlare->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pFlare->SetTransparency( kRenderTransAdd, 100, 170, 255, 255, kRenderFxNoDissipation ); pFlare->SetBrightness( 255 ); pFlare->SetScale( 0.18f ); m_hWarpChargeSprite = pFlare; }
-          				CSprite *pCore = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle, false );
-          				if ( pCore ) { pCore->SetMoveType( MOVETYPE_NONE ); pCore->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pCore->SetTransparency( kRenderTransAdd, 255, 255, 255, 255, kRenderFxNoDissipation ); pCore->SetBrightness( 255 ); pCore->SetScale( 0.18f ); m_hWarpCoreSprite = pCore; }
-          				Vector vecSrc = pPlayer->Weapon_ShootPosition();
-          				Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
-          				trace_t tr;
-          				UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
-          				CBeam *pGuide = CBeam::BeamCreate( WARP_BEAM_CORE, 0.25f );
-          				if ( pGuide ) { pGuide->PointsInit( vecMuzzle, tr.endpos ); pGuide->SetColor( 135, 195, 255 ); pGuide->SetBrightness( 165 ); pGuide->SetNoise( 0.0f ); pGuide->SetEndWidth( 0.30f ); m_hWarpGuideBeam = pGuide; }
+          				CSprite *pFl = CSprite::SpriteCreate( WARP_MUZZLE_MAT, vecMuzzle + vecForward * 1.0f, false );
+          				if ( pFl ) { pFl->SetMoveType( MOVETYPE_NONE ); pFl->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pFl->SetTransparency( kRenderTransAdd, 100, 170, 255, 255, kRenderFxNoDissipation ); pFl->SetBrightness( 255 ); pFl->SetScale( 0.18f ); m_hWarpChargeSprite = pFl; }
+          				CSprite *pC = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle, false );
+          				if ( pC ) { pC->SetMoveType( MOVETYPE_NONE ); pC->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pC->SetTransparency( kRenderTransAdd, 255, 255, 255, 255, kRenderFxNoDissipation ); pC->SetBrightness( 255 ); pC->SetScale( 0.18f ); m_hWarpCoreSprite = pC; }
+          				Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecAim = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT ); trace_t tr;
+          				UTIL_TraceLine( vecSrc, vecSrc + vecAim * MAX_TRACE_LENGTH, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
+          				CBeam *pG = CBeam::BeamCreate( WARP_BEAM_CORE, 0.25f );
+          				if ( pG ) { pG->PointsInit( vecMuzzle, tr.endpos ); pG->SetColor( 135, 195, 255 ); pG->SetBrightness( 165 ); pG->SetNoise( 0.0f ); pG->SetEndWidth( 0.30f ); m_hWarpGuideBeam = pG; }
           			}
-          			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + ( vecForward * 1.0f ) ); p->SetScale( 0.18f + flPhase2Frac * 0.36f ); }
-          			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.18f + flPhase2Frac * 0.34f ); }
-          			if ( m_hWarpGuideBeam.Get() )
-          			{
-          				Vector vecSrc = pPlayer->Weapon_ShootPosition();
-          				Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
-          				trace_t tr;
-          				UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
-          				CBeam *pGuide = static_cast<CBeam*>( m_hWarpGuideBeam.Get() );
-          				pGuide->SetStartPos( vecMuzzle ); pGuide->SetEndPos( tr.endpos );
-          				pGuide->SetWidth( 0.25f + flPhase2Frac * 0.18f ); pGuide->SetEndWidth( 0.30f + flPhase2Frac * 0.22f );
-          			}
+          			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.0f ); p->SetScale( 0.18f + f * 0.36f ); }
+          			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.18f + f * 0.34f ); }
+          			if ( m_hWarpGuideBeam.Get() ) { Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecAim = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT ); trace_t tr; UTIL_TraceLine( vecSrc, vecSrc + vecAim * MAX_TRACE_LENGTH, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr ); CBeam *pG = static_cast<CBeam*>( m_hWarpGuideBeam.Get() ); pG->SetStartPos( vecMuzzle ); pG->SetEndPos( tr.endpos ); pG->SetWidth( 0.25f + f * 0.18f ); pG->SetEndWidth( 0.30f + f * 0.22f ); }
           		}
           	}
           	else if ( m_flWarpCooldownEnd > 0.0f )
           	{
-          		float flTimeLeft = m_flWarpCooldownEnd - gpGlobals->curtime;
-          		float flRemain = flTimeLeft / WARP_COOLDOWN_TIME;
-          		if ( flRemain <= 0.0f ) { m_flWarpCooldownEnd = 0.0f; StopWarpChargeEffect(); }
+          		float flTL = m_flWarpCooldownEnd - gpGlobals->curtime, flR = flTL / WARP_COOLDOWN_TIME;
+          		if ( flR <= 0.0f ) { m_flWarpCooldownEnd = 0.0f; StopWarpChargeEffect(); }
           		else
           		{
-          			flRemain = clamp( flRemain, 0.0f, 1.0f );
-          			float flCurve = flRemain * ( 0.35f + 0.65f * flRemain );
-          			int iBright = (int)( 255.0f * flCurve );
-          			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + ( vecForward * 2.5f ) ); p->SetScale( 0.12f + flCurve * 2.55f ); p->SetBrightness( iBright ); }
-          			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + ( vecForward * 1.5f ) ); p->SetScale( 0.06f + flCurve * 1.05f ); p->SetBrightness( iBright ); }
-          			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + ( vecForward * 1.0f ) ); p->SetScale( 0.04f + flCurve * 0.48f ); p->SetBrightness( iBright ); }
-          			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.04f + flCurve * 0.46f ); p->SetBrightness( iBright ); }
+          			flR = clamp( flR, 0.0f, 1.0f ); float flC = flR * ( 0.35f + 0.65f * flR ); int iBr = (int)( 255.0f * flC );
+          			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.5f ); p->SetScale( 0.12f + flC * 2.55f ); p->SetBrightness( iBr ); }
+          			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.5f ); p->SetScale( 0.06f + flC * 1.05f ); p->SetBrightness( iBr ); }
+          			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.0f ); p->SetScale( 0.04f + flC * 0.48f ); p->SetBrightness( iBr ); }
+          			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.04f + flC * 0.46f ); p->SetBrightness( iBr ); }
           			if ( m_hWarpLight.Get() )
           			{
-          				float flSinceFire = WARP_COOLDOWN_TIME - flTimeLeft;
-          				if ( flSinceFire >= WARP_LIGHT_FADE ) { UTIL_Remove( m_hWarpLight.Get() ); m_hWarpLight = NULL; }
-          				else
-          				{
-          					float flLightFrac = 1.0f - clamp( flSinceFire / WARP_LIGHT_FADE, 0.0f, 1.0f );
-          					m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + ( vecForward * 12.0f ) );
-          					variant_t vDist; vDist.SetFloat( 110.0f * flLightFrac );
-          					m_hWarpLight.Get()->AcceptInput( "distance", this, this, vDist, 0 );
-          				}
+          				float flSF = WARP_COOLDOWN_TIME - flTL;
+          				if ( flSF >= WARP_LIGHT_FADE ) { UTIL_Remove( m_hWarpLight.Get() ); m_hWarpLight = NULL; }
+          				else { m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + vecForward * 12.0f ); variant_t vD; vD.SetFloat( 110.0f * ( 1.0f - clamp( flSF / WARP_LIGHT_FADE, 0.0f, 1.0f ) ) ); m_hWarpLight.Get()->AcceptInput( "distance", this, this, vD, 0 ); }
           			}
           		}
           	}
@@ -493,14 +397,8 @@ jobs:
 
           bool CWeaponAR2::Holster( CBaseCombatWeapon *pSwitchingTo )
           {
-          	if ( m_bShotDelayed )
-          	{
-          		m_bShotDelayed = false;
-          		if ( m_bWarpShotActive ) StopSound( "npc/strider/charging.wav" );
-          	}
-          	m_bWarpShotActive = false;
-          	m_flWarpCooldownEnd = 0.0f;
-          	StopWarpChargeEffect();
+          	if ( m_bShotDelayed ) { m_bShotDelayed = false; if ( m_bWarpShotActive ) StopSound( "npc/strider/charging.wav" ); }
+          	m_bWarpShotActive = false; m_flWarpCooldownEnd = 0.0f; StopWarpChargeEffect();
           	return BaseClass::Holster( pSwitchingTo );
           }
 
@@ -508,25 +406,11 @@ jobs:
           {
           	m_bShotDelayed = false;
           	CBasePlayer *pOwner = ToBasePlayer( GetOwner() );
-          	if ( !pOwner || ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() ) )
-          	{
-          		m_bWarpShotActive = false;
-          		StopWarpChargeEffect();
-          		return;
-          	}
+          	if ( !pOwner || ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() ) ) { m_bWarpShotActive = false; StopWarpChargeEffect(); return; }
           	pOwner->RemoveAmmo( 1, m_iSecondaryAmmoType );
-          	if ( m_bWarpShotActive )
-          	{
-          		m_bWarpShotActive = false;
-          		FireWarpCannon( pOwner );
-          		return;
-          	}
-          	WeaponSound( WPN_DOUBLE );
-          	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
-          	pOwner->SetAnimation( PLAYER_ATTACK1 );
-          	Vector vecSrc = pOwner->Weapon_ShootPosition();
-          	Vector vecAiming = pOwner->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
-          	CreateCombineBall( vecSrc, vecAiming * 1000.0f, 10.0f, 150.0f, 4.0f, pOwner );
+          	if ( m_bWarpShotActive ) { m_bWarpShotActive = false; FireWarpCannon( pOwner ); return; }
+          	WeaponSound( WPN_DOUBLE ); SendWeaponAnim( ACT_VM_SECONDARYATTACK ); pOwner->SetAnimation( PLAYER_ATTACK1 );
+          	CreateCombineBall( pOwner->Weapon_ShootPosition(), pOwner->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT ) * 1000.0f, 10.0f, 150.0f, 4.0f, pOwner );
           	pOwner->ViewPunch( QAngle( random->RandomFloat( -8.0f, -12.0f ), random->RandomFloat( 1.0f, 2.0f ), 0.0f ) );
           	CSoundEnt::InsertSound( SOUND_COMBAT, GetAbsOrigin(), 600, 0.2f, GetOwner() );
           	m_flNextSecondaryAttack = gpGlobals->curtime + 0.5f;
@@ -534,62 +418,43 @@ jobs:
 
           void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
           {
-          	if ( m_hWarpBlackSprite.Get() )     { UTIL_Remove( m_hWarpBlackSprite.Get() );     m_hWarpBlackSprite = NULL; }
+          	if ( m_hWarpBlackSprite.Get() ) { UTIL_Remove( m_hWarpBlackSprite.Get() ); m_hWarpBlackSprite = NULL; }
           	if ( m_hWarpBlackAuraSprite.Get() ) { UTIL_Remove( m_hWarpBlackAuraSprite.Get() ); m_hWarpBlackAuraSprite = NULL; }
-          	if ( m_hWarpPinchSprite.Get() )     { UTIL_Remove( m_hWarpPinchSprite.Get() );     m_hWarpPinchSprite = NULL; }
-          	if ( m_hWarpGuideBeam.Get() )       { UTIL_Remove( m_hWarpGuideBeam.Get() );       m_hWarpGuideBeam = NULL; }
+          	if ( m_hWarpPinchSprite.Get() ) { UTIL_Remove( m_hWarpPinchSprite.Get() ); m_hWarpPinchSprite = NULL; }
+          	if ( m_hWarpGuideBeam.Get() ) { UTIL_Remove( m_hWarpGuideBeam.Get() ); m_hWarpGuideBeam = NULL; }
           	m_flWarpCooldownEnd = gpGlobals->curtime + WARP_COOLDOWN_TIME;
 
-          	Vector vecSrc = pPlayer->Weapon_ShootPosition();
-          	Vector vecAiming = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
-          	trace_t tr;
-          	UTIL_TraceLine( vecSrc, vecSrc + ( vecAiming * MAX_TRACE_LENGTH ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
+          	Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecAim = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
+          	trace_t tr; UTIL_TraceLine( vecSrc, vecSrc + vecAim * MAX_TRACE_LENGTH, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
+          	EmitSound( "npc/strider/fire.wav" ); SendWeaponAnim( ACT_VM_SECONDARYATTACK ); pPlayer->SetAnimation( PLAYER_ATTACK1 );
+          	pPlayer->ViewPunch( QAngle( -9.5f, random->RandomFloat( -2.0f, 2.0f ), 0.0f ) ); pPlayer->ApplyAbsVelocityImpulse( -vecAim * 250.0f );
+          	color32 wf = { 160, 200, 255, 35 }; UTIL_ScreenFade( pPlayer, wf, 0.16f, 0.0f, FFADE_IN );
 
-          	EmitSound( "npc/strider/fire.wav" );
-          	SendWeaponAnim( ACT_VM_SECONDARYATTACK );
-          	pPlayer->SetAnimation( PLAYER_ATTACK1 );
-          	pPlayer->ViewPunch( QAngle( -9.5f, random->RandomFloat( -2.0f, 2.0f ), 0.0f ) );
-          	pPlayer->ApplyAbsVelocityImpulse( -vecAiming * 250.0f );
-          	color32 warpFlash = { 160, 200, 255, 35 };
-          	UTIL_ScreenFade( pPlayer, warpFlash, 0.16f, 0.0f, FFADE_IN );
-
-          	Vector vecMuzzlePos = GetWarpMuzzlePos( pPlayer );
-          	CBeam *pOuter = CBeam::BeamCreate( WARP_BEAM_OUTER, 5.5f );
-          	if ( pOuter ) { pOuter->PointsInit( vecMuzzlePos, tr.endpos ); pOuter->SetColor( 75, 155, 255 ); pOuter->SetBrightness( 255 ); pOuter->SetNoise( 0.8f ); pOuter->SetEndWidth( 16.0f ); pOuter->LiveForTime( 0.26f ); }
-          	CBeam *pMid = CBeam::BeamCreate( WARP_BEAM_MID, 3.2f );
-          	if ( pMid ) { pMid->PointsInit( vecMuzzlePos, tr.endpos ); pMid->SetColor( 50, 130, 255 ); pMid->SetBrightness( 255 ); pMid->SetNoise( 1.2f ); pMid->SetEndWidth( 9.5f ); pMid->LiveForTime( 0.21f ); }
-          	CBeam *pCore = CBeam::BeamCreate( WARP_BEAM_CORE, 1.6f );
-          	if ( pCore ) { pCore->PointsInit( vecMuzzlePos, tr.endpos ); pCore->SetColor( 255, 255, 255 ); pCore->SetBrightness( 255 ); pCore->SetNoise( 0.1f ); pCore->SetEndWidth( 4.4f ); pCore->LiveForTime( 0.16f ); }
+          	Vector vecM = GetWarpMuzzlePos( pPlayer );
+          	CBeam *pO = CBeam::BeamCreate( WARP_BEAM_OUTER, 5.5f ); if ( pO ) { pO->PointsInit( vecM, tr.endpos ); pO->SetColor( 75, 155, 255 ); pO->SetBrightness( 255 ); pO->SetNoise( 0.8f ); pO->SetEndWidth( 16.0f ); pO->LiveForTime( 0.26f ); }
+          	CBeam *pM = CBeam::BeamCreate( WARP_BEAM_MID, 3.2f );   if ( pM ) { pM->PointsInit( vecM, tr.endpos ); pM->SetColor( 50, 130, 255 ); pM->SetBrightness( 255 ); pM->SetNoise( 1.2f ); pM->SetEndWidth( 9.5f ); pM->LiveForTime( 0.21f ); }
+          	CBeam *pC = CBeam::BeamCreate( WARP_BEAM_CORE, 1.6f );  if ( pC ) { pC->PointsInit( vecM, tr.endpos ); pC->SetColor( 255, 255, 255 ); pC->SetBrightness( 255 ); pC->SetNoise( 0.1f ); pC->SetEndWidth( 4.4f ); pC->LiveForTime( 0.16f ); }
 
           #if HAS_NATIVE_CONCUSSIVE_BLAST
           	CreateConcussiveBlast( tr.endpos, tr.plane.normal, pPlayer, 1.0f );
           #endif
-          	CBaseEntity *pPhysExp = CreateEntityByName( "env_physexplosion" );
-          	if ( pPhysExp ) { pPhysExp->SetAbsOrigin( tr.endpos + tr.plane.normal * 8.0f ); pPhysExp->KeyValue( "magnitude", "480" ); pPhysExp->KeyValue( "radius", "350" ); pPhysExp->KeyValue( "spawnflags", "1" ); DispatchSpawn( pPhysExp ); pPhysExp->Activate(); pPhysExp->AcceptInput( "Explode", pPlayer, this, variant_t(), 0 ); pPhysExp->SetThink( &CBaseEntity::SUB_Remove ); pPhysExp->SetNextThink( gpGlobals->curtime + 0.5f ); }
+          	CBaseEntity *pPE = CreateEntityByName( "env_physexplosion" );
+          	if ( pPE ) { pPE->SetAbsOrigin( tr.endpos + tr.plane.normal * 8.0f ); pPE->KeyValue( "magnitude", "480" ); pPE->KeyValue( "radius", "350" ); pPE->KeyValue( "spawnflags", "1" ); DispatchSpawn( pPE ); pPE->Activate(); pPE->AcceptInput( "Explode", pPlayer, this, variant_t(), 0 ); pPE->SetThink( &CBaseEntity::SUB_Remove ); pPE->SetNextThink( gpGlobals->curtime + 0.5f ); }
 
           	UTIL_DecalTrace( &tr, "Scorch" );
           	CEffectData data; data.m_vOrigin = tr.endpos; data.m_vNormal = tr.plane.normal;
-          	DispatchEffect( "cball_explode", data );
-          	DispatchEffect( "AR2Explosion", data );
+          	DispatchEffect( "cball_explode", data ); DispatchEffect( "AR2Explosion", data );
+          	CSprite *pBg = CSprite::SpriteCreate( WARP_BULGE_MAT, tr.endpos + tr.plane.normal * 14.0f, false );
+          	if ( pBg ) { pBg->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone ); pBg->SetScale( 0.6f ); pBg->Expand( 18.0f, 800.0f ); }
+          	CSprite *pIG = CSprite::SpriteCreate( WARP_GLOW_MAT, tr.endpos + tr.plane.normal * 10.0f, false );
+          	if ( pIG ) { pIG->SetTransparency( kRenderTransAdd, 45, 115, 255, 255, kRenderFxNoDissipation ); pIG->SetScale( 2.6f ); pIG->Expand( 14.0f, 750.0f ); }
 
-          	CSprite *pBulge = CSprite::SpriteCreate( WARP_BULGE_MAT, tr.endpos + tr.plane.normal * 14.0f, false );
-          	if ( pBulge ) { pBulge->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone ); pBulge->SetScale( 0.6f ); pBulge->Expand( 18.0f, 800.0f ); }
-          	CSprite *pImpactGlow = CSprite::SpriteCreate( WARP_GLOW_MAT, tr.endpos + tr.plane.normal * 10.0f, false );
-          	if ( pImpactGlow ) { pImpactGlow->SetTransparency( kRenderTransAdd, 45, 115, 255, 255, kRenderFxNoDissipation ); pImpactGlow->SetScale( 2.6f ); pImpactGlow->Expand( 14.0f, 750.0f ); }
-
-          	if ( tr.m_pEnt && tr.m_pEnt != pPlayer )
-          	{
-          		CTakeDamageInfo directDmg( this, pPlayer, 550.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
-          		CalculateExplosiveDamageForce( &directDmg, vecAiming, tr.endpos, 4.0f );
-          		tr.m_pEnt->TakeDamage( directDmg );
-          	}
-          	CTakeDamageInfo dmgInfo( this, pPlayer, 320.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
-          	CalculateExplosiveDamageForce( &dmgInfo, vecAiming, tr.endpos, 4.5f );
-          	RadiusDamage( dmgInfo, tr.endpos, 290.0f, CLASS_NONE, pPlayer );
+          	if ( tr.m_pEnt && tr.m_pEnt != pPlayer ) { CTakeDamageInfo dd( this, pPlayer, 550.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM ); CalculateExplosiveDamageForce( &dd, vecAim, tr.endpos, 4.0f ); tr.m_pEnt->TakeDamage( dd ); }
+          	CTakeDamageInfo di( this, pPlayer, 320.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM ); CalculateExplosiveDamageForce( &di, vecAim, tr.endpos, 4.5f );
+          	RadiusDamage( di, tr.endpos, 290.0f, CLASS_NONE, pPlayer );
           	UTIL_ScreenShake( tr.endpos, 24.0f, 150.0f, 1.4f, 1300.0f, SHAKE_START );
           }
           """)
-
           txt = txt.rstrip() + "\n\n" + warp_toggle_code + "\n"
           with open(cpp_path, "w", encoding="utf-8") as f:
               f.write(txt)
@@ -607,11 +472,7 @@ jobs:
               ConVar mod_infinite_ammo2( "mod_infinite_ammo2", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED, "Apenas reserva infinita" );
               """)
               bcc_txt = bcc_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + ammo_cvars, 1) if '#include "tier0/memdbgon.h"' in bcc_txt else ammo_cvars + bcc_txt
-          bcc_txt = re.sub(
-              r'(void\s+CBaseCombatCharacter::RemoveAmmo\s*\([^)]*\)\s*\{)',
-              r'\1\n\tif ( IsPlayer() && ( mod_infinite_ammo.GetBool() || mod_infinite_ammo2.GetBool() ) ) return;\n',
-              bcc_txt
-          )
+          bcc_txt = re.sub(r'(void\s+CBaseCombatCharacter::RemoveAmmo\s*\([^)]*\)\s*\{)', r'\1\n\tif ( IsPlayer() && ( mod_infinite_ammo.GetBool() || mod_infinite_ammo2.GetBool() ) ) return;\n', bcc_txt)
           with open(bcc_path, "w", encoding="utf-8") as f:
               f.write(bcc_txt)
 
@@ -619,11 +480,7 @@ jobs:
           with open(wep_h_path, "r", encoding="utf-8", errors="ignore") as f:
               wep_h = f.read()
           if "ModRefillInfiniteAmmo" not in wep_h:
-              wep_h = re.sub(
-                  r'(virtual\s+void\s+ItemPostFrame\s*\()',
-                  '#ifdef GAME_DLL\n\tvoid\t\t\tModRefillInfiniteAmmo( void );\n\tvoid\t\t\tModBlockWeaponFire( void );\n#endif\n\t\\1',
-                  wep_h, count=1
-              )
+              wep_h = re.sub(r'(virtual\s+void\s+ItemPostFrame\s*\()', '#ifdef GAME_DLL\n\tvoid\t\t\tModRefillInfiniteAmmo( void );\n\tvoid\t\t\tModBlockWeaponFire( void );\n#endif\n\t\\1', wep_h, count=1)
               with open(wep_h_path, "w", encoding="utf-8") as f:
                   f.write(wep_h)
 
@@ -638,51 +495,44 @@ jobs:
               extern ConVar mod_infinite_ammo2;
               void CBaseCombatWeapon::ModRefillInfiniteAmmo( void )
               {
-              	bool bFullInf = mod_infinite_ammo.GetBool();
-              	bool bReserveInf = mod_infinite_ammo2.GetBool();
-              	if ( !bFullInf && !bReserveInf ) return;
-              	CBaseCombatCharacter *pModOwner = GetOwner();
-              	if ( !pModOwner || !pModOwner->IsPlayer() ) return;
-              	if ( bFullInf )
+              	bool bFull = mod_infinite_ammo.GetBool(), bRes = mod_infinite_ammo2.GetBool();
+              	if ( !bFull && !bRes ) return;
+              	CBaseCombatCharacter *pOwner = GetOwner();
+              	if ( !pOwner || !pOwner->IsPlayer() ) return;
+              	if ( bFull )
               	{
-              		if ( UsesClipsForAmmo1() && !FClassnameIs( this, "weapon_crossbow" ) )
-              		{
-              			int iMax1 = GetMaxClip1();
-              			if ( iMax1 > 0 && m_iClip1 < iMax1 ) m_iClip1 = iMax1;
-              		}
-              		if ( UsesClipsForAmmo2() )
-              		{
-              			int iMax2 = GetMaxClip2();
-              			if ( iMax2 > 0 && m_iClip2 < iMax2 ) m_iClip2 = iMax2;
-              		}
+              		if ( UsesClipsForAmmo1() && !FClassnameIs( this, "weapon_crossbow" ) ) { int m1 = GetMaxClip1(); if ( m1 > 0 && m_iClip1 < m1 ) m_iClip1 = m1; }
+              		if ( UsesClipsForAmmo2() ) { int m2 = GetMaxClip2(); if ( m2 > 0 && m_iClip2 < m2 ) m_iClip2 = m2; }
               	}
               	if ( m_iPrimaryAmmoType >= 0 )
               	{
-              		int iMinPrimary = ( bReserveInf && !bFullInf && UsesClipsForAmmo1() && GetMaxClip1() > 0 ) ? GetMaxClip1() : 1;
-              		int iCurPrimary = pModOwner->GetAmmoCount( m_iPrimaryAmmoType );
-              		if ( iCurPrimary < iMinPrimary ) pModOwner->GiveAmmo( iMinPrimary - iCurPrimary, m_iPrimaryAmmoType, true );
+              		int iMin = ( bRes && !bFull && UsesClipsForAmmo1() && GetMaxClip1() > 0 ) ? GetMaxClip1() : 1;
+              		int iCur = pOwner->GetAmmoCount( m_iPrimaryAmmoType );
+              		if ( iCur < iMin ) pOwner->GiveAmmo( iMin - iCur, m_iPrimaryAmmoType, true );
               	}
-              	if ( m_iSecondaryAmmoType >= 0 && pModOwner->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
-              		pModOwner->GiveAmmo( 1, m_iSecondaryAmmoType, true );
+              	if ( m_iSecondaryAmmoType >= 0 && pOwner->GetAmmoCount( m_iSecondaryAmmoType ) <= 0 )
+              		pOwner->GiveAmmo( 1, m_iSecondaryAmmoType, true );
               }
               void CBaseCombatWeapon::ModBlockWeaponFire( void )
               {
-              	float flLockUntil = gpGlobals->curtime + 0.20f;
-              	if ( m_flNextPrimaryAttack < flLockUntil ) m_flNextPrimaryAttack = flLockUntil;
-              	if ( m_flNextSecondaryAttack < flLockUntil ) m_flNextSecondaryAttack = flLockUntil;
+              	float flLock = gpGlobals->curtime + 0.20f;
+              	if ( m_flNextPrimaryAttack < flLock ) m_flNextPrimaryAttack = flLock;
+              	if ( m_flNextSecondaryAttack < flLock ) m_flNextSecondaryAttack = flLock;
               }
               #endif
               """)
               with open(wep_cpp_path, "w", encoding="utf-8") as f:
                   f.write(wep_cpp)
-          print("2/8 Infinite Ammo 1/2 ok.")
+          print("2/8 Infinite Ammo ok.")
 
           # =====================================================================
-          # 3) BATERIAS (30 / MAX 200), NVG E PRECACHE EM hl2_player.cpp
+          # 3) BATERIAS (30 / MAX 200), NVG E PRECACHE DE SONS/EFEITOS
           # =====================================================================
           hl2p_path = "game/server/hl2/hl2_player.cpp"
           with open(hl2p_path, "r", encoding="utf-8", errors="ignore") as f:
               hl2p_txt = f.read()
+          if '#include "engine/IEngineSound.h"' not in hl2p_txt:
+              hl2p_txt = hl2p_txt.replace('#include "tier0/memdbgon.h"', '#include "engine/IEngineSound.h"\n#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in hl2p_txt else '#include "engine/IEngineSound.h"\n' + hl2p_txt
           if "extern ConVar mod_super_combine;" not in hl2p_txt:
               ext_blk = "\nextern ConVar mod_super_combine;\nextern ConVar mod_sc_nvg;\n"
               hl2p_txt = hl2p_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"' + ext_blk, 1) if '#include "tier0/memdbgon.h"' in hl2p_txt else ext_blk + hl2p_txt
@@ -696,11 +546,11 @@ jobs:
                   		const int iMaxSuperArmor = 200;
                   		if ( ( ArmorValue() < iMaxSuperArmor ) && IsSuitEquipped() )
                   		{{
-                  			int iAddArmor = (int)( 30.0f * {param} );
-                  			if ( iAddArmor < 30 ) iAddArmor = 30;
-                  			int iNewArmor = ArmorValue() + iAddArmor;
-                  			if ( iNewArmor > iMaxSuperArmor ) iNewArmor = iMaxSuperArmor;
-                  			SetArmorValue( iNewArmor );
+                  			int iAdd = (int)( 30.0f * {param} );
+                  			if ( iAdd < 30 ) iAdd = 30;
+                  			int iNew = ArmorValue() + iAdd;
+                  			if ( iNew > iMaxSuperArmor ) iNew = iMaxSuperArmor;
+                  			SetArmorValue( iNew );
                   			CPASAttenuationFilter filter( this, "ItemBattery.Touch" );
                   			EmitSound( filter, entindex(), "ItemBattery.Touch" );
                   			CSingleUserRecipientFilter user( this );
@@ -720,18 +570,18 @@ jobs:
               	if ( mod_super_combine.GetBool() )
               	{
               		if ( FlashlightIsOn() ) FlashlightTurnOff();
-              		bool bEnableNvg = !mod_sc_nvg.GetBool();
-              		mod_sc_nvg.SetValue( bEnableNvg ? 1 : 0 );
-              		EmitSound( bEnableNvg ? "HL2Player.FlashLightOn" : "HL2Player.FlashLightOff" );
+              		bool bEn = !mod_sc_nvg.GetBool();
+              		mod_sc_nvg.SetValue( bEn ? 1 : 0 );
+              		EmitSound( bEn ? "HL2Player.FlashLightOn" : "HL2Player.FlashLightOff" );
               		return;
               	}
               """)
               hl2p_txt, _ = re.subn(r'(void\s+CHL2_Player::FlashlightTurnOn\s*\([^)]*\)\s*\{)', r'\1\n' + nvg_hook, hl2p_txt, count=1)
 
-          if "effects/combineshield/comshieldwall2.vmt" not in hl2p_txt:
+          if "ambient/energy/powerdown2.wav" not in hl2p_txt:
               hl2p_txt = re.sub(
                   r'(void\s+CHL2_Player::Precache\s*\([^)]*\)\s*\{)',
-                  r'\1\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "sprites/physbeam.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n',
+                  r'\1\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n\tenginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );\n\tenginesound->PrecacheSound( "ambient/energy/zap7.wav", true );\n\tenginesound->PrecacheSound( "items/suitchargeok1.wav", true );\n',
                   hl2p_txt, count=1
               )
           with open(hl2p_path, "w", encoding="utf-8") as f:
@@ -766,13 +616,9 @@ jobs:
                   print("4/8 Suit Charger ok:", ch_path)
 
           # =====================================================================
-          # 5) ANTI-FOGO AMIGO + ESCUDO FISICAMENTE SOLIDO + INVOCACOES + ORDENS
+          # 5) SERVIDOR: ESCUDO SOLIDO + ENERGIA DO ESCUDO + INVOCACOES + ORDENS
           # =====================================================================
-          has_blocks_los = False
-          if os.path.exists("game/server/baseentity.h"):
-              with open("game/server/baseentity.h", "r", encoding="utf-8", errors="ignore") as bf:
-                  if "SetBlocksLOS(" in bf.read():
-                      has_blocks_los = True
+          has_blocks_los = os.path.exists("game/server/baseentity.h") and ("SetBlocksLOS(" in open("game/server/baseentity.h", "r", encoding="utf-8", errors="ignore").read())
 
           be_path = "game/server/baseentity.cpp"
           with open(be_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -794,7 +640,7 @@ jobs:
               dissolve_inc = os.path.basename(dp)
               break
 
-          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', f'#include "{sprite_inc}"']
+          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', '#include "engine/IEngineSound.h"', f'#include "{sprite_inc}"']
           if dissolve_inc:
               pl_needed_inc.append(f'#include "{dissolve_inc}"')
           missing_pl_inc = [inc for inc in pl_needed_inc if inc not in pl_txt]
@@ -809,11 +655,15 @@ jobs:
               ConVar mod_sc_shield( "mod_sc_shield", "0", FCVAR_REPLICATED, "Ativa o Escudo frontal Combine" );
               ConVar mod_sc_nvg( "mod_sc_nvg", "0", FCVAR_REPLICATED, "Ativa a Visao Noturna Combine" );
               ConVar mod_sc_shield_hit( "mod_sc_shield_hit", "0", FCVAR_REPLICATED, "Timestamp do ultimo impacto bloqueado pelo Escudo" );
+              ConVar mod_sc_shield_energy( "mod_sc_shield_energy", "100", FCVAR_REPLICATED, "Energia atual do Escudo Combine (0 a 100)" );
+              ConVar mod_sc_shield_depleted( "mod_sc_shield_depleted", "0", FCVAR_REPLICATED, "1 quando o escudo zerou e exige carga completa" );
               ConVar mod_sc_summon_count( "mod_sc_summon_count", "0", FCVAR_REPLICATED, "Quantidade atual de grupos invocados (0 a 2)" );
               extern ConVar mod_infinite_ammo;
               extern ConVar mod_infinite_ammo2;
 
               static void SC_RecordPlayerAttacker( CBaseEntity *pAttacker );
+              static void SC_RemovePhysicalShield( void );
+              static void SC_DrainShieldEnergy( CBasePlayer *pPlayer, float flDrain );
               static void SC_PostThinkUpdate( CBasePlayer *pPlayer );
               static void SC_DissolveAllSummons( CBasePlayer *pPlayer, bool bPlaySound );
               """)
@@ -823,14 +673,9 @@ jobs:
               guard_def = textwrap.dedent(r"""
               struct CModInfiniteArmorGuard
               {
-              	CBasePlayer *m_pPlayer;
-              	int m_iSavedArmor;
+              	CBasePlayer *m_pPlayer; int m_iSavedArmor;
               	CModInfiniteArmorGuard( CBasePlayer *p ) : m_pPlayer( p ), m_iSavedArmor( p ? p->ArmorValue() : 0 ) {}
-              	~CModInfiniteArmorGuard()
-              	{
-              		if ( m_pPlayer && mod_infinite_armor.GetBool() && m_pPlayer->ArmorValue() < m_iSavedArmor )
-              			m_pPlayer->SetArmorValue( m_iSavedArmor );
-              	}
+              	~CModInfiniteArmorGuard() { if ( m_pPlayer && mod_infinite_armor.GetBool() && m_pPlayer->ArmorValue() < m_iSavedArmor ) m_pPlayer->SetArmorValue( m_iSavedArmor ); }
               };
               """)
               shield_block_code = textwrap.dedent(r"""
@@ -857,6 +702,7 @@ jobs:
               				EmitSound( "weapons/physcannon/energy_bounce1.wav" );
               				ViewPunch( QAngle( random->RandomFloat( -0.6f, 0.6f ), random->RandomFloat( -0.6f, 0.6f ), 0.0f ) );
               				mod_sc_shield_hit.SetValue( gpGlobals->curtime );
+              				SC_DrainShieldEnergy( this, clamp( inputInfo.GetDamage() * 0.70f, 5.0f, 35.0f ) );
               				return 0;
               			}
               		}
@@ -869,11 +715,7 @@ jobs:
               )
 
           if "mod_infinite_armor.GetBool() ) return;" not in pl_txt:
-              pl_txt = re.sub(
-                  r'(void\s+CBasePlayer::IncrementArmorValue\s*\(\s*int\s+(\w+)[^)]*\)\s*\{)',
-                  r'\1\n\tif ( \2 < 0 && mod_infinite_armor.GetBool() ) return;\n',
-                  pl_txt, count=1
-              )
+              pl_txt = re.sub(r'(void\s+CBasePlayer::IncrementArmorValue\s*\(\s*int\s+(\w+)[^)]*\)\s*\{)', r'\1\n\tif ( \2 < 0 && mod_infinite_armor.GetBool() ) return;\n', pl_txt, count=1)
 
           if "SC_PostThinkUpdate( this );" not in pl_txt:
               pl_txt = re.sub(
@@ -887,7 +729,7 @@ jobs:
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE SERVER: ESCUDO FISICO SOLIDO, INVOCACOES, ORDENS E ANTI-FF
+          // SUPER COMBINE V6 SERVER: ESCUDO SOLIDO + ENERGIA DO ESCUDO + INVOCACOES
           // =========================================================================
           #define SC_MAX_SUMMON_ENTS   32
           #define SC_MAX_ATTACKERS     32
@@ -895,11 +737,7 @@ jobs:
 
           struct CSCNpcMoveHelper : public CAI_BaseNPC
           {
-          	void SC_ForceGoTo( const Vector &vGoal )
-          	{
-          		m_vecLastPosition = vGoal;
-          		SetSchedule( SCHED_FORCED_GO_RUN );
-          	}
+          	void SC_ForceGoTo( const Vector &vGoal ) { m_vecLastPosition = vGoal; SetSchedule( SCHED_FORCED_GO_RUN ); }
           };
 
           struct SCSummonEntry_t { EHANDLE hEnt; int iType; };
@@ -916,6 +754,11 @@ jobs:
           static bool            g_bSCWasActive = false;
           static bool            g_bSCAllowSummonDissolve = false;
 
+          // Energia propria do Escudo Combine (0 a 100)
+          static float           g_flSCShieldEnergy = 100.0f;
+          static bool            g_bSCShieldDepleted = false;
+          static float           g_flSCShieldLastThink = 0.0f;
+
           static bool            g_bSCHasOrder = false;
           static Vector          g_vecSCOrderPos = vec3_origin;
           static EHANDLE         g_hSCOrderTarget = NULL;
@@ -929,7 +772,43 @@ jobs:
           	return false;
           }
 
-          // Entidade solida do Escudo (bloqueia tiros/traces fisicamente sem prender o jogador)
+          static void SC_DrainShieldEnergy( CBasePlayer *pPlayer, float flDrain )
+          {
+          	if ( !mod_super_combine.GetBool() || !mod_sc_shield.GetBool() || flDrain <= 0.0f )
+          		return;
+
+          	g_flSCShieldEnergy -= flDrain;
+          	if ( g_flSCShieldEnergy <= 0.0f )
+          	{
+          		g_flSCShieldEnergy = 0.0f;
+          		g_bSCShieldDepleted = true;
+          		mod_sc_shield_energy.SetValue( 0.0f );
+          		mod_sc_shield_depleted.SetValue( 1 );
+          		mod_sc_shield.SetValue( 0 );
+          		SC_RemovePhysicalShield();
+
+          		if ( pPlayer )
+          		{
+          			Vector vecFwd;
+          			pPlayer->EyeVectors( &vecFwd );
+          			CEffectData fx;
+          			fx.m_vOrigin = pPlayer->EyePosition() + ( vecFwd * 28.0f );
+          			fx.m_vNormal = -vecFwd;
+          			DispatchEffect( "cball_explode", fx );
+
+          			enginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );
+          			enginesound->PrecacheSound( "ambient/energy/zap7.wav", true );
+          			pPlayer->EmitSound( "ambient/energy/powerdown2.wav" );
+          			pPlayer->EmitSound( "ambient/energy/zap7.wav" );
+          			pPlayer->ViewPunch( QAngle( -3.5f, random->RandomFloat( -2.5f, 2.5f ), 0.0f ) );
+          		}
+          	}
+          	else
+          	{
+          		mod_sc_shield_energy.SetValue( g_flSCShieldEnergy );
+          	}
+          }
+
           class CSCPhysicalShield : public CBaseEntity
           {
           	DECLARE_CLASS( CSCPhysicalShield, CBaseEntity );
@@ -959,31 +838,24 @@ jobs:
           	{
           		CBaseEntity *pOwner = GetOwnerEntity();
           		CBaseEntity *pAttacker = info.GetAttacker();
-          		if ( pAttacker == pOwner || SC_IsSummonEntity( pAttacker ) )
-          		{
-          			SetHealth( 999999 );
-          			return 0;
-          		}
-          		if ( pAttacker && pAttacker != this )
-          			SC_RecordPlayerAttacker( pAttacker );
+          		if ( pAttacker == pOwner || SC_IsSummonEntity( pAttacker ) ) { SetHealth( 999999 ); return 0; }
+          		if ( pAttacker && pAttacker != this ) SC_RecordPlayerAttacker( pAttacker );
 
           		Vector vecHit = info.GetDamagePosition();
           		if ( vecHit == vec3_origin ) vecHit = WorldSpaceCenter();
-          		Vector vecFwd;
-          		AngleVectors( GetAbsAngles(), &vecFwd );
+          		Vector vecFwd; AngleVectors( GetAbsAngles(), &vecFwd );
 
-          		CEffectData fx;
-          		fx.m_vOrigin = vecHit;
-          		fx.m_vNormal = vecFwd;
+          		CEffectData fx; fx.m_vOrigin = vecHit; fx.m_vNormal = vecFwd;
           		DispatchEffect( "StunstickImpact", fx );
           		EmitSound( "weapons/physcannon/energy_bounce1.wav" );
 
           		CBasePlayer *pPl = ToBasePlayer( pOwner );
-          		if ( pPl )
-          			pPl->ViewPunch( QAngle( random->RandomFloat( -0.55f, 0.55f ), random->RandomFloat( -0.55f, 0.55f ), 0.0f ) );
+          		if ( !pPl ) pPl = UTIL_PlayerByIndex( 1 );
+          		if ( pPl ) pPl->ViewPunch( QAngle( random->RandomFloat( -0.55f, 0.55f ), random->RandomFloat( -0.55f, 0.55f ), 0.0f ) );
 
           		mod_sc_shield_hit.SetValue( gpGlobals->curtime );
           		SetHealth( 999999 );
+          		SC_DrainShieldEnergy( pPl, clamp( info.GetDamage() * 0.70f, 5.0f, 35.0f ) );
           		return 0;
           	}
           };
@@ -991,82 +863,59 @@ jobs:
 
           static void SC_RemovePhysicalShield( void )
           {
-          	if ( g_hSCPhysicalShield.Get() )
-          	{
-          		UTIL_Remove( g_hSCPhysicalShield.Get() );
-          		g_hSCPhysicalShield = NULL;
-          	}
+          	if ( g_hSCPhysicalShield.Get() ) { UTIL_Remove( g_hSCPhysicalShield.Get() ); g_hSCPhysicalShield = NULL; }
           }
 
           static void SC_UpdatePhysicalShield( CBasePlayer *pPlayer )
           {
           	bool bNeed = pPlayer && pPlayer->IsAlive() && mod_super_combine.GetBool() && mod_sc_shield.GetBool();
-          	if ( !bNeed )
-          	{
-          		SC_RemovePhysicalShield();
-          		return;
-          	}
+          	if ( !bNeed ) { SC_RemovePhysicalShield(); return; }
 
           	CBaseEntity *pShield = g_hSCPhysicalShield.Get();
           	if ( !pShield )
           	{
           		pShield = CreateEntityByName( "sc_physical_shield" );
-          		if ( pShield )
-          		{
-          			pShield->SetOwnerEntity( pPlayer );
-          			DispatchSpawn( pShield );
-          			pShield->Activate();
-          			g_hSCPhysicalShield = pShield;
-          		}
+          		if ( pShield ) { pShield->SetOwnerEntity( pPlayer ); DispatchSpawn( pShield ); pShield->Activate(); g_hSCPhysicalShield = pShield; }
           	}
           	if ( !pShield ) return;
 
-          	Vector vecFwd, vecRight, vecUp;
-          	pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
+          	Vector vecFwd, vecRight, vecUp; pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
           	Vector vecEye = pPlayer->EyePosition();
           	Vector vecShieldPos = vecEye + ( vecFwd * 36.0f ) - ( vecUp * 6.0f );
-          	QAngle angShield( pPlayer->EyeAngles().x, pPlayer->EyeAngles().y, 0.0f );
-
           	pShield->SetOwnerEntity( pPlayer );
           	pShield->SetAbsOrigin( vecShieldPos );
-          	pShield->SetAbsAngles( angShield );
+          	pShield->SetAbsAngles( QAngle( pPlayer->EyeAngles().x, pPlayer->EyeAngles().y, 0.0f ) );
 
-          	// Bloqueio fisico de projeteis, props arremessados e ataques corpo a corpo
-          	if ( gpGlobals->curtime < g_flSCNextPhysBlock )
-          		return;
+          	if ( gpGlobals->curtime < g_flSCNextPhysBlock ) return;
           	g_flSCNextPhysBlock = gpGlobals->curtime + 0.04f;
 
           	CBaseEntity *pList[32];
           	int nFound = UTIL_EntitiesInSphere( pList, 32, vecShieldPos, 54.0f, 0 );
           	for ( int i = 0; i < nFound; i++ )
           	{
+          		if ( !mod_sc_shield.GetBool() ) break;
           		CBaseEntity *pEnt = pList[i];
-          		if ( !pEnt || pEnt == pPlayer || pEnt == pShield || SC_IsSummonEntity( pEnt ) )
-          			continue;
-          		if ( pEnt->GetOwnerEntity() == pPlayer || pEnt->GetMoveParent() == pPlayer )
-          			continue;
-          		if ( pEnt->IsWorld() || pEnt->GetSolid() == SOLID_NONE )
-          			continue;
+          		if ( !pEnt || pEnt == pPlayer || pEnt == pShield || SC_IsSummonEntity( pEnt ) ) continue;
+          		if ( pEnt->GetOwnerEntity() == pPlayer || pEnt->GetMoveParent() == pPlayer ) continue;
+          		if ( pEnt->IsWorld() || pEnt->GetSolid() == SOLID_NONE ) continue;
 
           		Vector vecToEnt = pEnt->WorldSpaceCenter() - vecEye;
-          		if ( vecToEnt.NormalizeInPlace() < 0.01f || DotProduct( vecFwd, vecToEnt ) < 0.22f )
-          			continue;
+          		if ( vecToEnt.NormalizeInPlace() < 0.01f || DotProduct( vecFwd, vecToEnt ) < 0.22f ) continue;
 
           		CAI_BaseNPC *pNpc = pEnt->MyNPCPointer();
           		if ( pNpc && pNpc->IsAlive() )
           		{
-          			if ( pNpc->IRelationType( pPlayer ) == D_LI )
-          				continue;
-          			Vector vecPush = ( vecFwd * 290.0f ) + Vector( 0, 0, 95.0f );
+          			if ( pNpc->IRelationType( pPlayer ) == D_LI ) continue;
           			pNpc->SetGroundEntity( NULL );
-          			pNpc->ApplyAbsVelocityImpulse( vecPush );
+          			pNpc->ApplyAbsVelocityImpulse( ( vecFwd * 290.0f ) + Vector( 0, 0, 95.0f ) );
           			if ( gpGlobals->curtime >= g_flSCNextPushSound )
           			{
-          				g_flSCNextPushSound = gpGlobals->curtime + 0.20f;
+          				g_flSCNextPushSound = gpGlobals->curtime + 0.22f;
           				CEffectData fx; fx.m_vOrigin = pEnt->WorldSpaceCenter(); fx.m_vNormal = vecFwd;
           				DispatchEffect( "StunstickImpact", fx );
           				pShield->EmitSound( "weapons/physcannon/energy_bounce1.wav" );
           				mod_sc_shield_hit.SetValue( gpGlobals->curtime );
+          				SC_DrainShieldEnergy( pPlayer, 10.0f );
           			}
           			continue;
           		}
@@ -1075,27 +924,22 @@ jobs:
           		int iMove = pEnt->GetMoveType();
           		if ( pPhys || iMove == MOVETYPE_FLY || iMove == MOVETYPE_FLYGRAVITY || iMove == MOVETYPE_VPHYSICS )
           		{
-          			if ( pPhys && !pPhys->IsMoveable() )
-          				continue;
+          			if ( pPhys && !pPhys->IsMoveable() ) continue;
           			Vector vecVel = vec3_origin;
-          			if ( pPhys ) pPhys->GetVelocity( &vecVel, NULL );
-          			else vecVel = pEnt->GetAbsVelocity();
-
+          			if ( pPhys ) pPhys->GetVelocity( &vecVel, NULL ); else vecVel = pEnt->GetAbsVelocity();
           			if ( DotProduct( vecVel, vecFwd ) < -15.0f )
           			{
-          				float flSpd = vecVel.Length() * 0.95f;
-          				if ( flSpd < 400.0f ) flSpd = 400.0f;
+          				float flSpd = vecVel.Length() * 0.95f; if ( flSpd < 400.0f ) flSpd = 400.0f;
           				Vector vecRefl = ( vecFwd * flSpd ) + Vector( 0, 0, 75.0f );
-          				if ( pPhys ) pPhys->SetVelocityInstantaneous( &vecRefl, NULL );
-          				else pEnt->SetAbsVelocity( vecRefl );
-
+          				if ( pPhys ) pPhys->SetVelocityInstantaneous( &vecRefl, NULL ); else pEnt->SetAbsVelocity( vecRefl );
           				if ( gpGlobals->curtime >= g_flSCNextPushSound )
           				{
-          					g_flSCNextPushSound = gpGlobals->curtime + 0.14f;
+          					g_flSCNextPushSound = gpGlobals->curtime + 0.16f;
           					CEffectData fx; fx.m_vOrigin = pEnt->WorldSpaceCenter(); fx.m_vNormal = vecFwd;
           					DispatchEffect( "StunstickImpact", fx );
           					pShield->EmitSound( "weapons/physcannon/energy_bounce1.wav" );
           					mod_sc_shield_hit.SetValue( gpGlobals->curtime );
+          					SC_DrainShieldEnergy( pPlayer, 12.0f );
           				}
           			}
           		}
@@ -1112,20 +956,19 @@ jobs:
           bool SC_ShouldBlockSummonDamage( CBaseEntity *pVictim, const CTakeDamageInfo &info )
           {
           	if ( g_bSCAllowSummonDissolve || !SC_IsSummonEntity( pVictim ) ) return false;
-          	CBaseEntity *pAttacker = info.GetAttacker();
-          	CBaseEntity *pInflictor = info.GetInflictor();
+          	CBaseEntity *pAttacker = info.GetAttacker(), *pInf = info.GetInflictor();
           	if ( pAttacker && pAttacker->IsPlayer() ) return true;
-          	if ( pInflictor )
+          	if ( pInf )
           	{
-          		if ( pInflictor->IsPlayer() ) return true;
-          		CBaseEntity *pInfOwner = pInflictor->GetOwnerEntity();
-          		if ( pInfOwner && ( pInfOwner->IsPlayer() || SC_IsSummonEntity( pInfOwner ) ) ) return true;
+          		if ( pInf->IsPlayer() ) return true;
+          		CBaseEntity *pO = pInf->GetOwnerEntity();
+          		if ( pO && ( pO->IsPlayer() || SC_IsSummonEntity( pO ) ) ) return true;
           	}
-          	if ( SC_IsSummonEntity( pAttacker ) || SC_IsSummonEntity( pInflictor ) ) return true;
+          	if ( SC_IsSummonEntity( pAttacker ) || SC_IsSummonEntity( pInf ) ) return true;
           	if ( pAttacker && pAttacker->MyNPCPointer() )
           	{
-          		CBasePlayer *pPlayer = UTIL_PlayerByIndex( 1 );
-          		if ( pPlayer && pAttacker->MyNPCPointer()->IRelationType( pPlayer ) == D_LI ) return true;
+          		CBasePlayer *pPl = UTIL_PlayerByIndex( 1 );
+          		if ( pPl && pAttacker->MyNPCPointer()->IRelationType( pPl ) == D_LI ) return true;
           	}
           	return false;
           }
@@ -1139,24 +982,20 @@ jobs:
           static void SC_RecordPlayerAttacker( CBaseEntity *pAttacker )
           {
           	if ( !pAttacker || !pAttacker->MyNPCPointer() || SC_IsSummonEntity( pAttacker ) ) return;
-          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ )
-          		if ( g_SCPlayerAttackers[i].Get() == pAttacker ) return;
-          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ )
-          		if ( !g_SCPlayerAttackers[i].Get() || !g_SCPlayerAttackers[i].Get()->IsAlive() ) { g_SCPlayerAttackers[i] = pAttacker; return; }
+          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ ) if ( g_SCPlayerAttackers[i].Get() == pAttacker ) return;
+          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ ) if ( !g_SCPlayerAttackers[i].Get() || !g_SCPlayerAttackers[i].Get()->IsAlive() ) { g_SCPlayerAttackers[i] = pAttacker; return; }
           }
 
           static bool SC_IsRecordedAttacker( CBaseEntity *pEnt )
           {
           	if ( !pEnt ) return false;
-          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ )
-          		if ( g_SCPlayerAttackers[i].Get() == pEnt ) return true;
+          	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ ) if ( g_SCPlayerAttackers[i].Get() == pEnt ) return true;
           	return false;
           }
 
           static void SC_RemoveGunshipTracks( void )
           {
-          	for ( int i = 0; i < 4; i++ )
-          		if ( g_SCGunshipTracks[i].Get() ) { UTIL_Remove( g_SCGunshipTracks[i].Get() ); g_SCGunshipTracks[i] = NULL; }
+          	for ( int i = 0; i < 4; i++ ) if ( g_SCGunshipTracks[i].Get() ) { UTIL_Remove( g_SCGunshipTracks[i].Get() ); g_SCGunshipTracks[i] = NULL; }
           }
 
           static void SC_UpdateGunshipTracksAt( CBasePlayer *pPlayer, const Vector &vecCenter )
@@ -1164,12 +1003,10 @@ jobs:
           	const float offsets[4][2] = { { 320.0f, 0.0f }, { 0.0f, 320.0f }, { -320.0f, 0.0f }, { 0.0f, -320.0f } };
           	for ( int i = 0; i < 4; i++ )
           	{
-          		CBaseEntity *pTrack = g_SCGunshipTracks[i].Get();
-          		if ( !pTrack ) continue;
-          		trace_t tr;
-          		UTIL_TraceLine( vecCenter + Vector( 0, 0, 72.0f ), vecCenter + Vector( offsets[i][0], offsets[i][1], 280.0f ), MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &tr );
-          		Vector vecPos = tr.endpos + ( tr.fraction < 1.0f ? tr.plane.normal * 48.0f : vec3_origin );
-          		pTrack->SetAbsOrigin( vecPos );
+          		CBaseEntity *pT = g_SCGunshipTracks[i].Get();
+          		if ( !pT ) continue;
+          		trace_t tr; UTIL_TraceLine( vecCenter + Vector( 0, 0, 72.0f ), vecCenter + Vector( offsets[i][0], offsets[i][1], 280.0f ), MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &tr );
+          		pT->SetAbsOrigin( tr.endpos + ( tr.fraction < 1.0f ? tr.plane.normal * 48.0f : vec3_origin ) );
           	}
           	g_vecSCGunshipCenter = vecCenter;
           }
@@ -1180,38 +1017,24 @@ jobs:
           	static const char *s_szNames[4] = { "sc_gs_pt_0", "sc_gs_pt_1", "sc_gs_pt_2", "sc_gs_pt_3" };
           	for ( int i = 0; i < 4; i++ )
           	{
-          		CBaseEntity *pTrack = CreateEntityByName( "path_track" );
-          		if ( pTrack )
-          		{
-          			pTrack->KeyValue( "targetname", s_szNames[i] );
-          			pTrack->KeyValue( "target", s_szNames[( i + 1 ) % 4] );
-          			pTrack->SetAbsOrigin( pPlayer->GetAbsOrigin() + Vector( 0, 0, 220.0f ) );
-          			DispatchSpawn( pTrack );
-          			pTrack->Activate();
-          			g_SCGunshipTracks[i] = pTrack;
-          		}
+          		CBaseEntity *pT = CreateEntityByName( "path_track" );
+          		if ( pT ) { pT->KeyValue( "targetname", s_szNames[i] ); pT->KeyValue( "target", s_szNames[( i + 1 ) % 4] ); pT->SetAbsOrigin( pPlayer->GetAbsOrigin() + Vector( 0, 0, 220.0f ) ); DispatchSpawn( pT ); pT->Activate(); g_SCGunshipTracks[i] = pT; }
           	}
           	SC_UpdateGunshipTracksAt( pPlayer, g_bSCHasOrder ? g_vecSCOrderPos : pPlayer->GetAbsOrigin() );
           }
 
           static Vector SC_FindGroundSpawnPos( CBasePlayer *pPlayer, float flForward, float flRight, float flExtraZ )
           {
-          	Vector vecFwd, vecRight, vecUp;
-          	pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
+          	Vector vecFwd, vecRight, vecUp; pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
           	vecFwd.z = 0.0f; if ( vecFwd.LengthSqr() < 0.01f ) vecFwd = Vector( 1, 0, 0 ); else vecFwd.NormalizeInPlace();
           	vecRight.z = 0.0f; vecRight.NormalizeInPlace();
           	Vector vecStart = pPlayer->GetAbsOrigin() + Vector( 0, 0, 48.0f );
-          	trace_t trHoriz, trDown;
-          	UTIL_TraceLine( vecStart, vecStart + ( vecFwd * flForward ) + ( vecRight * flRight ), MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trHoriz );
-          	Vector vecSpot = trHoriz.endpos - ( trHoriz.fraction < 1.0f ? vecFwd * 32.0f : vec3_origin );
-          	UTIL_TraceLine( vecSpot, vecSpot - Vector( 0, 0, 256.0f ), MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trDown );
-          	Vector vecFloor = trDown.endpos + Vector( 0, 0, 12.0f + flExtraZ );
-          	if ( flExtraZ > 24.0f )
-          	{
-          		trace_t trCeil;
-          		UTIL_TraceLine( trDown.endpos + Vector( 0, 0, 24.0f ), vecFloor, MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trCeil );
-          		if ( trCeil.fraction < 1.0f ) vecFloor = trCeil.endpos - Vector( 0, 0, 40.0f );
-          	}
+          	trace_t trH, trD;
+          	UTIL_TraceLine( vecStart, vecStart + ( vecFwd * flForward ) + ( vecRight * flRight ), MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trH );
+          	Vector vecSpot = trH.endpos - ( trH.fraction < 1.0f ? vecFwd * 32.0f : vec3_origin );
+          	UTIL_TraceLine( vecSpot, vecSpot - Vector( 0, 0, 256.0f ), MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trD );
+          	Vector vecFloor = trD.endpos + Vector( 0, 0, 12.0f + flExtraZ );
+          	if ( flExtraZ > 24.0f ) { trace_t trC; UTIL_TraceLine( trD.endpos + Vector( 0, 0, 24.0f ), vecFloor, MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trC ); if ( trC.fraction < 1.0f ) vecFloor = trC.endpos - Vector( 0, 0, 40.0f ); }
           	return vecFloor;
           }
 
@@ -1221,22 +1044,14 @@ jobs:
           	bool bHasAlive = false;
           	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
           	{
-          		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get();
-          		CAI_BaseNPC *pSum = pEnt ? pEnt->MyNPCPointer() : NULL;
+          		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pSum = pEnt ? pEnt->MyNPCPointer() : NULL;
           		if ( !pSum || !pSum->IsAlive() ) continue;
-          		bHasAlive = true;
-          		pSum->AddEntityRelationship( pPlayer, D_LI, 99 );
-          		for ( int j = 0; j < SC_MAX_SUMMON_ENTS; j++ )
-          		{
-          			CBaseEntity *pOtherSum = g_SCSummons[j].hEnt.Get();
-          			if ( pOtherSum && pOtherSum != pEnt && pOtherSum->IsAlive() ) pSum->AddEntityRelationship( pOtherSum, D_LI, 99 );
-          		}
+          		bHasAlive = true; pSum->AddEntityRelationship( pPlayer, D_LI, 99 );
+          		for ( int j = 0; j < SC_MAX_SUMMON_ENTS; j++ ) { CBaseEntity *pO = g_SCSummons[j].hEnt.Get(); if ( pO && pO != pEnt && pO->IsAlive() ) pSum->AddEntityRelationship( pO, D_LI, 99 ); }
           	}
           	if ( !bHasAlive ) return;
-
           	CBaseEntity *pOrderTarget = g_hSCOrderTarget.Get();
           	if ( pOrderTarget && !pOrderTarget->IsAlive() ) { g_hSCOrderTarget = NULL; pOrderTarget = NULL; }
-
           	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
           	{
           		CAI_BaseNPC *pOther = pEnt->MyNPCPointer();
@@ -1244,21 +1059,17 @@ jobs:
           		bool bHostile = ( pOther->IRelationType( pPlayer ) == D_HT ) || ( pOther->GetEnemy() == pPlayer ) || SC_IsRecordedAttacker( pOther ) || ( pOther == pOrderTarget );
           		for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
           		{
-          			CBaseEntity *pSumEnt = g_SCSummons[i].hEnt.Get();
-          			CAI_BaseNPC *pSum = pSumEnt ? pSumEnt->MyNPCPointer() : NULL;
+          			CBaseEntity *pSE = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pSum = pSE ? pSE->MyNPCPointer() : NULL;
           			if ( !pSum || !pSum->IsAlive() ) continue;
           			if ( bHostile )
           			{
-          				pSum->AddEntityRelationship( pOther, D_HT, 99 );
-          				pOther->AddEntityRelationship( pSum, D_HT, 85 );
+          				pSum->AddEntityRelationship( pOther, D_HT, 99 ); pOther->AddEntityRelationship( pSum, D_HT, 85 );
           				if ( pOther == pOrderTarget ) { pSum->UpdateEnemyMemory( pOther, pOther->GetAbsOrigin() ); pSum->SetEnemy( pOther ); }
-          				else if ( !pSum->GetEnemy() && ( pSum->GetAbsOrigin() - pOther->GetAbsOrigin() ).LengthSqr() < ( 2200.0f * 2200.0f ) )
-          					pSum->UpdateEnemyMemory( pOther, pOther->GetAbsOrigin() );
+          				else if ( !pSum->GetEnemy() && ( pSum->GetAbsOrigin() - pOther->GetAbsOrigin() ).LengthSqr() < ( 2200.0f * 2200.0f ) ) pSum->UpdateEnemyMemory( pOther, pOther->GetAbsOrigin() );
           			}
           			else
           			{
-          				pSum->AddEntityRelationship( pOther, D_NU, 99 );
-          				pOther->AddEntityRelationship( pSum, D_NU, 99 );
+          				pSum->AddEntityRelationship( pOther, D_NU, 99 ); pOther->AddEntityRelationship( pSum, D_NU, 99 );
           				if ( pOther->GetEnemy() == pSum ) pOther->SetEnemy( NULL );
           				if ( pSum->GetEnemy() == pOther ) pSum->SetEnemy( NULL );
           			}
@@ -1269,20 +1080,16 @@ jobs:
           static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = false )
           {
           	if ( !pPlayer ) return;
-          	if ( g_bSCHasOrder && g_hSCOrderTarget.Get() && g_hSCOrderTarget.Get()->IsAlive() )
-          		g_vecSCOrderPos = g_hSCOrderTarget.Get()->GetAbsOrigin();
+          	if ( g_bSCHasOrder && g_hSCOrderTarget.Get() && g_hSCOrderTarget.Get()->IsAlive() ) g_vecSCOrderPos = g_hSCOrderTarget.Get()->GetAbsOrigin();
           	Vector vecAnchor = g_bSCHasOrder ? g_vecSCOrderPos : pPlayer->GetAbsOrigin();
-
           	bool bHasGunship = false;
-          	Vector vecFwd, vecRight, vecUp;
-          	pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
+          	Vector vecFwd, vecRight, vecUp; pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
           	vecRight.z = 0.0f; if ( vecRight.LengthSqr() < 0.01f ) vecRight = Vector( 0, 1, 0 ); else vecRight.NormalizeInPlace();
 
           	int iEliteIdx = 0;
           	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
           	{
-          		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get();
-          		CAI_BaseNPC *pNPC = ( pEnt && pEnt->IsAlive() ) ? pEnt->MyNPCPointer() : NULL;
+          		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pNPC = ( pEnt && pEnt->IsAlive() ) ? pEnt->MyNPCPointer() : NULL;
           		if ( !pNPC ) continue;
           		float flDist = ( pNPC->GetAbsOrigin() - vecAnchor ).Length();
           		if ( g_SCSummons[i].iType == 1 )
@@ -1291,11 +1098,7 @@ jobs:
           				static_cast<CSCNpcMoveHelper*>( pNPC )->SC_ForceGoTo( vecAnchor + ( vecRight * ( ( iEliteIdx % 2 == 0 ) ? -68.0f : 68.0f ) ) );
           			iEliteIdx++;
           		}
-          		else if ( g_SCSummons[i].iType == 2 )
-          		{
-          			if ( g_bSCHasOrder && ( bImmediateOrder || ( !pNPC->GetEnemy() && flDist > 300.0f ) ) )
-          				static_cast<CSCNpcMoveHelper*>( pNPC )->SC_ForceGoTo( vecAnchor );
-          		}
+          		else if ( g_SCSummons[i].iType == 2 ) { if ( g_bSCHasOrder && ( bImmediateOrder || ( !pNPC->GetEnemy() && flDist > 300.0f ) ) ) static_cast<CSCNpcMoveHelper*>( pNPC )->SC_ForceGoTo( vecAnchor ); }
           		else if ( g_SCSummons[i].iType == 3 ) bHasGunship = true;
           		else if ( g_SCSummons[i].iType == 4 )
           		{
@@ -1313,29 +1116,24 @@ jobs:
           static void SC_SpawnOrderMarker( const Vector &vecPos, bool bIsHostile )
           {
           	int r = bIsHostile ? 255 : 0, g = bIsHostile ? 95 : 225, b = bIsHostile ? 60 : 255;
-          	CBeam *pBeam = CBeam::BeamCreate( "sprites/laserbeam.vmt", bIsHostile ? 3.5f : 2.8f );
-          	if ( pBeam ) { pBeam->PointsInit( vecPos, vecPos + Vector( 0, 0, bIsHostile ? 150.0f : 115.0f ) ); pBeam->SetColor( r, g, b ); pBeam->SetBrightness( 235 ); pBeam->SetNoise( 0.0f ); pBeam->SetEndWidth( 0.6f ); pBeam->LiveForTime( 2.0f ); }
-          	CSprite *pGlow = CSprite::SpriteCreate( "sprites/glow01.vmt", vecPos + Vector( 0, 0, 14.0f ), false );
-          	if ( pGlow ) { pGlow->SetTransparency( kRenderTransAdd, r, g, b, 240, kRenderFxNoDissipation ); pGlow->SetScale( 0.45f ); pGlow->Expand( 1.2f, 220.0f ); }
+          	CBeam *pB = CBeam::BeamCreate( "sprites/laserbeam.vmt", bIsHostile ? 3.5f : 2.8f );
+          	if ( pB ) { pB->PointsInit( vecPos, vecPos + Vector( 0, 0, bIsHostile ? 150.0f : 115.0f ) ); pB->SetColor( r, g, b ); pB->SetBrightness( 235 ); pB->SetNoise( 0.0f ); pB->SetEndWidth( 0.6f ); pB->LiveForTime( 2.0f ); }
+          	CSprite *pG = CSprite::SpriteCreate( "sprites/glow01.vmt", vecPos + Vector( 0, 0, 14.0f ), false );
+          	if ( pG ) { pG->SetTransparency( kRenderTransAdd, r, g, b, 240, kRenderFxNoDissipation ); pG->SetScale( 0.45f ); pG->Expand( 1.2f, 220.0f ); }
           }
 
           static void SC_DissolveAllSummons( CBasePlayer *pPlayer, bool bPlaySound )
           {
-          	bool bAnyRemoved = false;
-          	g_bSCAllowSummonDissolve = true;
+          	bool bAny = false; g_bSCAllowSummonDissolve = true;
           	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
           	{
           		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get();
           		if ( pEnt )
           		{
-          			bAnyRemoved = true;
-          			CEffectData fx; fx.m_vOrigin = pEnt->WorldSpaceCenter(); fx.m_vNormal = Vector( 0, 0, 1 );
+          			bAny = true; CEffectData fx; fx.m_vOrigin = pEnt->WorldSpaceCenter(); fx.m_vNormal = Vector( 0, 0, 1 );
           			DispatchEffect( "cball_explode", fx );
           			__DISSOLVE_CALL__
-          			if ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 )
-          			{
-          				pEnt->SetThink( &CBaseEntity::SUB_Remove ); pEnt->SetNextThink( gpGlobals->curtime + 0.35f );
-          			}
+          			if ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) { pEnt->SetThink( &CBaseEntity::SUB_Remove ); pEnt->SetNextThink( gpGlobals->curtime + 0.35f ); }
           			else
           			{
           				if ( pEnt->IsAlive() ) { CTakeDamageInfo dmg( pPlayer ? pPlayer : pEnt, pPlayer ? pPlayer : pEnt, 99999.0f, DMG_DISSOLVE ); pEnt->TakeDamage( dmg ); }
@@ -1348,12 +1146,47 @@ jobs:
           	SC_RemoveGunshipTracks();
           	g_iSCSummonSlotsUsed = 0; g_bSCHasOrder = false; g_hSCOrderTarget = NULL;
           	mod_sc_summon_count.SetValue( 0 );
-          	if ( bPlaySound && pPlayer ) pPlayer->EmitSound( bAnyRemoved ? "weapons/physcannon/energy_disintegrate4.wav" : "buttons/button10.wav" );
+          	if ( bPlaySound && pPlayer ) pPlayer->EmitSound( bAny ? "weapons/physcannon/energy_disintegrate4.wav" : "buttons/button10.wav" );
           }
 
           static void SC_PostThinkUpdate( CBasePlayer *pPlayer )
           {
           	if ( !pPlayer ) return;
+
+          	// Atualiza recarga da Energia do Escudo sempre que estiver desativado
+          	float flNow = gpGlobals->curtime;
+          	if ( g_flSCShieldLastThink <= 0.0f || flNow < g_flSCShieldLastThink || ( flNow - g_flSCShieldLastThink ) > 1.0f )
+          		g_flSCShieldLastThink = flNow;
+          	float flDt = flNow - g_flSCShieldLastThink;
+          	g_flSCShieldLastThink = flNow;
+
+          	if ( !pPlayer->IsAlive() )
+          	{
+          		g_flSCShieldEnergy = 100.0f;
+          		g_bSCShieldDepleted = false;
+          		mod_sc_shield_energy.SetValue( 100.0f );
+          		mod_sc_shield_depleted.SetValue( 0 );
+          	}
+          	else if ( !mod_sc_shield.GetBool() && g_flSCShieldEnergy < 100.0f )
+          	{
+          		g_flSCShieldEnergy += flDt * 14.0f;
+          		if ( g_flSCShieldEnergy >= 100.0f )
+          		{
+          			g_flSCShieldEnergy = 100.0f;
+          			if ( g_bSCShieldDepleted )
+          			{
+          				g_bSCShieldDepleted = false;
+          				mod_sc_shield_depleted.SetValue( 0 );
+          				if ( mod_super_combine.GetBool() )
+          				{
+          					enginesound->PrecacheSound( "items/suitchargeok1.wav", true );
+          					pPlayer->EmitSound( "items/suitchargeok1.wav" );
+          				}
+          			}
+          		}
+          		mod_sc_shield_energy.SetValue( g_flSCShieldEnergy );
+          	}
+
           	if ( !mod_super_combine.GetBool() )
           	{
           		if ( g_bSCWasActive )
@@ -1366,6 +1199,7 @@ jobs:
           		}
           		return;
           	}
+
           	g_bSCWasActive = true;
           	if ( pPlayer->FlashlightIsOn() ) pPlayer->FlashlightTurnOff();
           	if ( mod_sc_shield.GetBool() )
@@ -1380,28 +1214,18 @@ jobs:
 
           static void SC_SpawnSingleUnit( CBasePlayer *pPlayer, const char *szClass, const Vector &pos, const QAngle &ang, int iType )
           {
-          	bool bOldPrecache = CBaseEntity::IsPrecacheAllowed();
-          	CBaseEntity::SetAllowPrecache( true );
+          	bool bOld = CBaseEntity::IsPrecacheAllowed(); CBaseEntity::SetAllowPrecache( true );
           	CBaseEntity *pEnt = CreateEntityByName( szClass );
           	if ( pEnt )
           	{
-          		if ( iType == 1 )
-          		{
-          			pEnt->KeyValue( "model", "models/combine_super_soldier.mdl" );
-          			pEnt->KeyValue( "additionalequipment", "weapon_ar2" );
-          			pEnt->KeyValue( "NumGrenades", "5" );
-          			pEnt->KeyValue( "squadname", "sc_summon_squad" );
-          			pEnt->KeyValue( "spawnflags", "8192" );
-          		}
+          		if ( iType == 1 ) { pEnt->KeyValue( "model", "models/combine_super_soldier.mdl" ); pEnt->KeyValue( "additionalequipment", "weapon_ar2" ); pEnt->KeyValue( "NumGrenades", "5" ); pEnt->KeyValue( "squadname", "sc_summon_squad" ); pEnt->KeyValue( "spawnflags", "8192" ); }
           		else if ( iType == 3 ) { SC_CreateGunshipTracks( pPlayer ); pEnt->KeyValue( "target", "sc_gs_pt_0" ); }
-          		pEnt->SetAbsOrigin( pos ); pEnt->SetAbsAngles( ang );
-          		DispatchSpawn( pEnt ); pEnt->Activate();
+          		pEnt->SetAbsOrigin( pos ); pEnt->SetAbsAngles( ang ); DispatchSpawn( pEnt ); pEnt->Activate();
           		if ( iType == 1 ) { pEnt->SetMaxHealth( 180 ); pEnt->SetHealth( 180 ); }
           		SC_AddSummonHandle( pEnt, iType );
-          		CEffectData fx; fx.m_vOrigin = pos; fx.m_vNormal = Vector( 0, 0, 1 );
-          		DispatchEffect( "cball_explode", fx );
+          		CEffectData fx; fx.m_vOrigin = pos; fx.m_vNormal = Vector( 0, 0, 1 ); DispatchEffect( "cball_explode", fx );
           	}
-          	CBaseEntity::SetAllowPrecache( bOldPrecache );
+          	CBaseEntity::SetAllowPrecache( bOld );
           }
 
           CON_COMMAND( sc_toggle, "Liga ou desliga o Modo Super Combine" )
@@ -1417,8 +1241,7 @@ jobs:
           	else
           	{
           		mod_sc_shield.SetValue( 0 ); mod_sc_nvg.SetValue( 0 );
-          		SC_RemovePhysicalShield();
-          		SC_DissolveAllSummons( pPlayer, false );
+          		SC_RemovePhysicalShield(); SC_DissolveAllSummons( pPlayer, false );
           		if ( pPlayer ) pPlayer->EmitSound( "HL2Player.FlashLightOff" );
           	}
           }
@@ -1428,7 +1251,15 @@ jobs:
           	CBasePlayer *pPlayer = UTIL_GetCommandClient();
           	if ( !pPlayer ) pPlayer = UTIL_PlayerByIndex( 1 );
           	if ( !mod_super_combine.GetBool() ) { if ( pPlayer ) pPlayer->EmitSound( "buttons/button10.wav" ); return; }
+
           	bool bNew = !mod_sc_shield.GetBool();
+          	// Se desgastou por completo, trava a ativacao ate carregar 100%
+          	if ( bNew && ( g_bSCShieldDepleted || g_flSCShieldEnergy <= 0.5f ) )
+          	{
+          		if ( pPlayer ) pPlayer->EmitSound( "buttons/button10.wav" );
+          		return;
+          	}
+
           	mod_sc_shield.SetValue( bNew ? 1 : 0 );
           	if ( !bNew ) SC_RemovePhysicalShield();
           	if ( pPlayer ) pPlayer->EmitSound( bNew ? "weapons/physcannon/physcannon_claws_open.wav" : "weapons/physcannon/physcannon_claws_close.wav" );
@@ -1441,55 +1272,41 @@ jobs:
           	if ( !pPlayer ) return;
           	if ( !mod_super_combine.GetBool() || !SC_HasAliveSummons() ) { pPlayer->EmitSound( "buttons/button10.wav" ); return; }
 
-          	bool bOldPrecache = CBaseEntity::IsPrecacheAllowed();
-          	CBaseEntity::SetAllowPrecache( true );
-          	CBaseEntity::PrecacheModel( "sprites/laserbeam.vmt" );
-          	CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
-          	CBaseEntity::SetAllowPrecache( bOldPrecache );
+          	bool bOld = CBaseEntity::IsPrecacheAllowed(); CBaseEntity::SetAllowPrecache( true );
+          	CBaseEntity::PrecacheModel( "sprites/laserbeam.vmt" ); CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
+          	CBaseEntity::SetAllowPrecache( bOld );
 
           	if ( g_bSCHasOrder && ( gpGlobals->curtime - g_flSCLastOrderTime ) < 0.65f )
           	{
           		g_bSCHasOrder = false; g_hSCOrderTarget = NULL; g_flSCLastOrderTime = -10.0f;
-          		SC_UpdateSummonFollow( pPlayer, true );
-          		pPlayer->EmitSound( "buttons/blip2.wav" );
-          		return;
+          		SC_UpdateSummonFollow( pPlayer, true ); pPlayer->EmitSound( "buttons/blip2.wav" ); return;
           	}
 
-          	Vector vecEye = pPlayer->EyePosition(), vecFwd;
-          	pPlayer->EyeVectors( &vecFwd );
-          	trace_t tr;
-          	UTIL_TraceLine( vecEye, vecEye + ( vecFwd * 4096.0f ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
-
+          	Vector vecEye = pPlayer->EyePosition(), vecFwd; pPlayer->EyeVectors( &vecFwd );
+          	trace_t tr; UTIL_TraceLine( vecEye, vecEye + ( vecFwd * 4096.0f ), MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
           	if ( g_bSCHasOrder && ( tr.endpos - pPlayer->GetAbsOrigin() ).Length() < 120.0f )
           	{
           		g_bSCHasOrder = false; g_hSCOrderTarget = NULL; g_flSCLastOrderTime = -10.0f;
-          		SC_UpdateSummonFollow( pPlayer, true );
-          		pPlayer->EmitSound( "buttons/blip2.wav" );
-          		return;
+          		SC_UpdateSummonFollow( pPlayer, true ); pPlayer->EmitSound( "buttons/blip2.wav" ); return;
           	}
           	g_flSCLastOrderTime = gpGlobals->curtime;
 
           	if ( tr.m_pEnt && tr.m_pEnt->MyNPCPointer() && tr.m_pEnt->IsAlive() && !SC_IsSummonEntity( tr.m_pEnt ) )
           	{
-          		CAI_BaseNPC *pTargetNpc = tr.m_pEnt->MyNPCPointer();
-          		if ( pTargetNpc->IRelationType( pPlayer ) != D_LI )
+          		CAI_BaseNPC *pTarget = tr.m_pEnt->MyNPCPointer();
+          		if ( pTarget->IRelationType( pPlayer ) != D_LI )
           		{
-          			g_bSCHasOrder = true; g_hSCOrderTarget = pTargetNpc; g_vecSCOrderPos = pTargetNpc->GetAbsOrigin();
-          			SC_RecordPlayerAttacker( pTargetNpc ); SC_SyncSummonRelations( pPlayer ); SC_UpdateSummonFollow( pPlayer, true );
-          			SC_SpawnOrderMarker( pTargetNpc->GetAbsOrigin(), true );
-          			pPlayer->EmitSound( "buttons/blip1.wav" );
-          			return;
+          			g_bSCHasOrder = true; g_hSCOrderTarget = pTarget; g_vecSCOrderPos = pTarget->GetAbsOrigin();
+          			SC_RecordPlayerAttacker( pTarget ); SC_SyncSummonRelations( pPlayer ); SC_UpdateSummonFollow( pPlayer, true );
+          			SC_SpawnOrderMarker( pTarget->GetAbsOrigin(), true ); pPlayer->EmitSound( "buttons/blip1.wav" ); return;
           		}
           	}
 
-          	Vector vecSpot = tr.endpos + tr.plane.normal * 16.0f;
-          	trace_t trFloor;
-          	UTIL_TraceLine( vecSpot + Vector( 0, 0, 24.0f ), vecSpot - Vector( 0, 0, 256.0f ), MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trFloor );
-          	Vector vecGround = ( trFloor.fraction < 1.0f ) ? trFloor.endpos : tr.endpos;
+          	Vector vecSpot = tr.endpos + tr.plane.normal * 16.0f; trace_t trF;
+          	UTIL_TraceLine( vecSpot + Vector( 0, 0, 24.0f ), vecSpot - Vector( 0, 0, 256.0f ), MASK_NPCSOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trF );
+          	Vector vecGround = ( trF.fraction < 1.0f ) ? trF.endpos : tr.endpos;
           	g_bSCHasOrder = true; g_hSCOrderTarget = NULL; g_vecSCOrderPos = vecGround;
-          	SC_SpawnOrderMarker( vecGround, false );
-          	SC_UpdateSummonFollow( pPlayer, true );
-          	pPlayer->EmitSound( "buttons/blip1.wav" );
+          	SC_SpawnOrderMarker( vecGround, false ); SC_UpdateSummonFollow( pPlayer, true ); pPlayer->EmitSound( "buttons/blip1.wav" );
           }
 
           CON_COMMAND( sc_summon, "Invoca aliados Combine" )
@@ -1500,29 +1317,19 @@ jobs:
           	if ( !mod_super_combine.GetBool() || g_iSCSummonSlotsUsed >= SC_MAX_SUMMON_SLOTS ) { pPlayer->EmitSound( "buttons/button10.wav" ); return; }
           	if ( args.ArgC() < 2 ) return;
 
-          	const char *szType = args.Arg( 1 );
-          	QAngle angFace( 0.0f, pPlayer->EyeAngles().y, 0.0f );
+          	const char *szType = args.Arg( 1 ); QAngle angFace( 0.0f, pPlayer->EyeAngles().y, 0.0f );
           	if ( !Q_stricmp( szType, "elite" ) )
           	{
           		SC_SpawnSingleUnit( pPlayer, "npc_combine_s", SC_FindGroundSpawnPos( pPlayer, 110.0f, -48.0f, 0.0f ), angFace, 1 );
           		SC_SpawnSingleUnit( pPlayer, "npc_combine_s", SC_FindGroundSpawnPos( pPlayer, 110.0f,  48.0f, 0.0f ), angFace, 1 );
           		g_iSCSummonSlotsUsed++;
           	}
-          	else if ( !Q_stricmp( szType, "strider" ) )
-          	{
-          		SC_SpawnSingleUnit( pPlayer, "npc_strider", SC_FindGroundSpawnPos( pPlayer, 260.0f, 0.0f, 180.0f ), angFace, 2 );
-          		g_iSCSummonSlotsUsed++;
-          	}
-          	else if ( !Q_stricmp( szType, "gunship" ) )
-          	{
-          		SC_SpawnSingleUnit( pPlayer, "npc_combinegunship", SC_FindGroundSpawnPos( pPlayer, 220.0f, 0.0f, 260.0f ), angFace, 3 );
-          		g_iSCSummonSlotsUsed++;
-          	}
+          	else if ( !Q_stricmp( szType, "strider" ) ) { SC_SpawnSingleUnit( pPlayer, "npc_strider", SC_FindGroundSpawnPos( pPlayer, 260.0f, 0.0f, 180.0f ), angFace, 2 ); g_iSCSummonSlotsUsed++; }
+          	else if ( !Q_stricmp( szType, "gunship" ) ) { SC_SpawnSingleUnit( pPlayer, "npc_combinegunship", SC_FindGroundSpawnPos( pPlayer, 220.0f, 0.0f, 260.0f ), angFace, 3 ); g_iSCSummonSlotsUsed++; }
           	else if ( !Q_stricmp( szType, "manhacks" ) )
           	{
           		const float offsets[4] = { -75.0f, -25.0f, 25.0f, 75.0f };
-          		for ( int i = 0; i < 4; i++ )
-          			SC_SpawnSingleUnit( pPlayer, "npc_manhack", SC_FindGroundSpawnPos( pPlayer, 115.0f, offsets[i], 68.0f + ( i * 8.0f ) ), angFace, 4 );
+          		for ( int i = 0; i < 4; i++ ) SC_SpawnSingleUnit( pPlayer, "npc_manhack", SC_FindGroundSpawnPos( pPlayer, 115.0f, offsets[i], 68.0f + ( i * 8.0f ) ), angFace, 4 );
           		g_iSCSummonSlotsUsed++;
           	}
           	else return;
@@ -1544,10 +1351,10 @@ jobs:
               pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/8 Escudo solido + Super Combine server ok.")
+          print("5/8 Escudo solido + Energia do Escudo server ok.")
 
           # =====================================================================
-          # 6) ESCUDO 3D V5 (MAIOR, LIMPO SEM OBJETO NO CENTRO, ESTAVEL) + HUD
+          # 6) ESCUDO 3D V6 (SEM QUADRADOS PRETOS + BORDA CONTINUA) + HUD CIANO
           # =====================================================================
           for vmf in ("game/shared/baseviewmodel_shared.cpp", "game/client/c_baseviewmodel.cpp"):
               if not os.path.exists(vmf): continue
@@ -1565,14 +1372,10 @@ jobs:
                   		s_flSCShieldLerp += ( flTarget - s_flSCShieldLerp ) * clamp( gpGlobals->frametime * 10.0f, 0.0f, 1.0f );
                   		if ( s_flSCShieldLerp > 0.01f )
                   		{
-                  			Vector vF, vR, vU;
-                  			AngleVectors( GetLocalAngles(), &vF, &vR, &vU );
+                  			Vector vF, vR, vU; AngleVectors( GetLocalAngles(), &vF, &vR, &vU );
                   			Vector vOrig = GetLocalOrigin() - vU * ( 12.5f * s_flSCShieldLerp ) + vR * ( 8.5f * s_flSCShieldLerp );
-                  			QAngle qAng = GetLocalAngles();
-                  			qAng.x += 22.0f * s_flSCShieldLerp;
-                  			qAng.z -= 15.0f * s_flSCShieldLerp;
-                  			SetLocalOrigin( vOrig );
-                  			SetLocalAngles( qAng );
+                  			QAngle qAng = GetLocalAngles(); qAng.x += 22.0f * s_flSCShieldLerp; qAng.z -= 15.0f * s_flSCShieldLerp;
+                  			SetLocalOrigin( vOrig ); SetLocalAngles( qAng );
                   		}
                   	}
                   #endif
@@ -1583,9 +1386,7 @@ jobs:
                       if vmt[idx] == "{": depth += 1
                       elif vmt[idx] == "}":
                           depth -= 1
-                          if depth == 0:
-                              vmt = vmt[:idx] + "\n" + vm_code + "\n" + vmt[idx:]
-                              break
+                          if depth == 0: vmt = vmt[:idx] + "\n" + vm_code + "\n" + vmt[idx:]; break
                       idx += 1
                   with open(vmf, "w", encoding="utf-8") as f:
                       f.write(vmt)
@@ -1595,7 +1396,7 @@ jobs:
           with open(vr_path, "r", encoding="utf-8", errors="ignore") as f:
               vr_txt = f.read()
 
-          missing_vr = [inc for inc in ('#include "iefx.h"', '#include "dlight.h"', '#include "materialsystem/imesh.h"', '#include "materialsystem/imaterial.h"') if inc not in vr_txt]
+          missing_vr = [inc for inc in ('#include "KeyValues.h"', '#include "iefx.h"', '#include "dlight.h"', '#include "materialsystem/imesh.h"', '#include "materialsystem/imaterial.h"') if inc not in vr_txt]
           if missing_vr:
               inc_str = "\n".join(missing_vr) + "\n"
               vr_txt = vr_txt.replace('#include "tier0/memdbgon.h"', inc_str + '#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in vr_txt else inc_str + vr_txt
@@ -1603,7 +1404,7 @@ jobs:
           if "SC_Draw3DCombineShield" not in vr_txt:
               shield_3d_code = textwrap.dedent(r"""
               // =========================================================================
-              // ESCUDO COMBINE 3D V5 (MAIOR, 100% RECURSOS HL2, LIMPO E ESTAVEL)
+              // ESCUDO COMBINE 3D V6 (GLOW ADITIVO SEM FUNDO PRETO + BORDA CONTINUA)
               // =========================================================================
               static void SC_Emit3DQuad( CMeshBuilder &mb,
                   const Vector &p0, float u0, float v0, const Vector &p1, float u1, float v1,
@@ -1638,7 +1439,7 @@ jobs:
               	SC_Emit3DQuad( mb, vStart - vSide, u0, 0.0f, vEnd - vSide, u1, 0.0f, vEnd + vSide, u1, 1.0f, vStart + vSide, u0, 1.0f, r, g, b, a );
               }
 
-              static void SC_GetShieldArcV5( float uNorm, float flHeightScale, float &outTopY, float &outBotY, float &outCurveZ )
+              static void SC_GetShieldArcV6( float uNorm, float flHeightScale, float &outTopY, float &outBotY, float &outCurveZ )
               {
               	float au = fabsf( uNorm );
               	float flCorner = ( au > 0.68f ) ? ( ( au - 0.68f ) / 0.32f ) : 0.0f;
@@ -1656,10 +1457,11 @@ jobs:
               static void SC_Draw3DCombineShield( const CViewSetup &viewSetup )
               {
               	if ( !materials || !cvar ) return;
-              	static ConVar *s_pSC = NULL, *s_pSh = NULL, *s_pHit = NULL;
+              	static ConVar *s_pSC = NULL, *s_pSh = NULL, *s_pHit = NULL, *s_pEn = NULL;
               	if ( !s_pSC ) s_pSC = cvar->FindVar( "mod_super_combine" );
               	if ( !s_pSh ) s_pSh = cvar->FindVar( "mod_sc_shield" );
               	if ( !s_pHit ) s_pHit = cvar->FindVar( "mod_sc_shield_hit" );
+              	if ( !s_pEn ) s_pEn = cvar->FindVar( "mod_sc_shield_energy" );
 
               	bool bActive = ( s_pSC && s_pSC->GetBool() && s_pSh && s_pSh->GetBool() );
               	static float s_flDeploy = 0.0f;
@@ -1676,19 +1478,40 @@ jobs:
               	float dPitch = AngleDiff( viewSetup.angles.x, s_angPrev.x );
               	s_angPrev = viewSetup.angles;
 
-              	// Sway muito sutil e firme (sem balanco estranho ao olhar)
               	s_flSwayX = clamp( s_flSwayX - dYaw * 0.05f, -0.85f, 0.85f );
               	s_flSwayY = clamp( s_flSwayY + dPitch * 0.05f, -0.65f, 0.65f );
               	s_flSwayX += ( 0.0f - s_flSwayX ) * clamp( flDt * 11.0f, 0.0f, 1.0f );
               	s_flSwayY += ( 0.0f - s_flSwayY ) * clamp( flDt * 11.0f, 0.0f, 1.0f );
 
+              	// Materiais aditivos com texturas nativas do HL2 (sem quadrados pretos nem cortes)
+              	static IMaterial *s_pBorderMat = NULL;
+              	static IMaterial *s_pGlowMat = NULL;
+              	if ( !s_pBorderMat )
+              	{
+              		KeyValues *kvB = new KeyValues( "UnlitGeneric" );
+              		kvB->SetString( "$basetexture", "sprites/laserbeam" );
+              		kvB->SetInt( "$additive", 1 );
+              		kvB->SetInt( "$vertexcolor", 1 );
+              		kvB->SetInt( "$vertexalpha", 1 );
+              		kvB->SetInt( "$nocull", 1 );
+              		s_pBorderMat = materials->CreateMaterial( "__sc_shield_border_v6", kvB );
+              	}
+              	if ( !s_pGlowMat )
+              	{
+              		KeyValues *kvG = new KeyValues( "UnlitGeneric" );
+              		kvG->SetString( "$basetexture", "sprites/glow01" );
+              		kvG->SetInt( "$additive", 1 );
+              		kvG->SetInt( "$vertexcolor", 1 );
+              		kvG->SetInt( "$vertexalpha", 1 );
+              		kvG->SetInt( "$nocull", 1 );
+              		s_pGlowMat = materials->CreateMaterial( "__sc_shield_glow_v6", kvG );
+              	}
+
               	IMaterial *pHL2Shield = materials->FindMaterial( "effects/combineshield/comshieldwall2", TEXTURE_GROUP_CLIENT_EFFECTS, false );
               	if ( pHL2Shield && pHL2Shield->IsErrorMaterial() ) pHL2Shield = NULL;
-              	IMaterial *pHL2Border = materials->FindMaterial( "sprites/physbeam", TEXTURE_GROUP_CLIENT_EFFECTS, false );
-              	if ( pHL2Border && pHL2Border->IsErrorMaterial() ) pHL2Border = materials->FindMaterial( "sprites/laserbeam", TEXTURE_GROUP_CLIENT_EFFECTS, false );
-              	if ( pHL2Border && pHL2Border->IsErrorMaterial() ) pHL2Border = NULL;
-              	IMaterial *pHL2Glow = materials->FindMaterial( "sprites/glow01", TEXTURE_GROUP_CLIENT_EFFECTS, false );
-              	if ( pHL2Glow && pHL2Glow->IsErrorMaterial() ) pHL2Glow = NULL;
+
+              	float flEnergy = s_pEn ? s_pEn->GetFloat() : 100.0f;
+              	float flLowFlicker = ( flEnergy < 25.0f ) ? ( 0.68f + 0.32f * sinf( gpGlobals->curtime * 24.0f ) ) : 1.0f;
 
               	float flHitAge = gpGlobals->curtime - ( s_pHit ? s_pHit->GetFloat() : -10.0f );
               	float flHitPulse = ( flHitAge >= 0.0f && flHitAge < 0.28f ) ? ( 1.0f - ( flHitAge / 0.28f ) ) : 0.0f;
@@ -1732,12 +1555,12 @@ jobs:
               	pRenderContext->PushMatrix();
               	pRenderContext->LoadIdentity();
 
-              	// 1) Superficie curva 3D em 2 camadas (efeito oficial da barreira Combine do HL2)
+              	// 1) Barreira Combine nativa em 2 camadas curvas 3D
               	if ( pHL2Shield )
               	{
               		float flScrollU = fmodf( gpGlobals->curtime * 0.22f, 1.0f );
               		float flScrollV = fmodf( gpGlobals->curtime * 0.14f, 1.0f );
-              		float flWave = 0.82f + 0.08f * sinf( gpGlobals->curtime * 4.0f ) + flHitPulse * 0.18f;
+              		float flWave = ( 0.82f + 0.08f * sinf( gpGlobals->curtime * 4.0f ) + flHitPulse * 0.18f ) * flLowFlicker;
 
               		pHL2Shield->ColorModulate( 0.42f + flHitPulse * 0.58f, 0.90f + flHitPulse * 0.10f, 1.0f );
               		pHL2Shield->AlphaModulate( clamp( flWave * flSmooth, 0.0f, 1.0f ) );
@@ -1751,18 +1574,18 @@ jobs:
               			float f0 = (float)i / kSegs, f1 = (float)( i + 1 ) / kSegs;
               			float u0 = -1.0f + 2.0f * f0, u1 = -1.0f + 2.0f * f1;
               			float t0, b0, z0, t1, b1, z1;
-              			SC_GetShieldArcV5( u0, flHeightScale, t0, b0, z0 );
-              			SC_GetShieldArcV5( u1, flHeightScale, t1, b1, z1 );
+              			SC_GetShieldArcV6( u0, flHeightScale, t0, b0, z0 );
+              			SC_GetShieldArcV6( u1, flHeightScale, t1, b1, z1 );
               			SC_Emit3DQuad( mb,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, u0 * flHalfW, t0, z0 ), f0 * 1.7f + flScrollU, flScrollV,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, u1 * flHalfW, t1, z1 ), f1 * 1.7f + flScrollU, flScrollV,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, u1 * flHalfW, b1, z1 ), f1 * 1.7f + flScrollU, 1.3f + flScrollV,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, u0 * flHalfW, b0, z0 ), f0 * 1.7f + flScrollU, 1.3f + flScrollV,
-              				130, 232, 255, (unsigned char)clamp( (int)( 242.0f * flSmooth ), 0, 255 ) );
+              				130, 232, 255, (unsigned char)clamp( (int)( 242.0f * flSmooth * flLowFlicker ), 0, 255 ) );
               		}
               		mb.End(); pMesh->Draw();
 
-              		pHL2Shield->AlphaModulate( clamp( ( 0.42f + flHitPulse * 0.36f ) * flSmooth, 0.0f, 1.0f ) );
+              		pHL2Shield->AlphaModulate( clamp( ( 0.42f + flHitPulse * 0.36f ) * flSmooth * flLowFlicker, 0.0f, 1.0f ) );
               		IMesh *pMesh2 = pRenderContext->GetDynamicMesh( true );
               		CMeshBuilder mb2;
               		mb2.Begin( pMesh2, MATERIAL_TRIANGLES, kSegs * 4 );
@@ -1771,93 +1594,92 @@ jobs:
               			float f0 = (float)i / kSegs, f1 = (float)( i + 1 ) / kSegs;
               			float u0 = -1.0f + 2.0f * f0, u1 = -1.0f + 2.0f * f1;
               			float t0, b0, z0, t1, b1, z1;
-              			SC_GetShieldArcV5( u0, flHeightScale, t0, b0, z0 );
-              			SC_GetShieldArcV5( u1, flHeightScale, t1, b1, z1 );
+              			SC_GetShieldArcV6( u0, flHeightScale, t0, b0, z0 );
+              			SC_GetShieldArcV6( u1, flHeightScale, t1, b1, z1 );
               			SC_Emit3DQuad( mb2,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, u0 * flHalfW, t0, z0 + 0.75f ), f0 * 1.25f - flScrollU * 0.8f, 1.0f - flScrollV,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, u1 * flHalfW, t1, z1 + 0.75f ), f1 * 1.25f - flScrollU * 0.8f, 1.0f - flScrollV,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, u1 * flHalfW, b1, z1 + 0.75f ), f1 * 1.25f - flScrollU * 0.8f, 2.0f - flScrollV,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, u0 * flHalfW, b0, z0 + 0.75f ), f0 * 1.25f - flScrollU * 0.8f, 2.0f - flScrollV,
-              				95, 218, 255, (unsigned char)clamp( (int)( 170.0f * flSmooth ), 0, 255 ) );
+              				95, 218, 255, (unsigned char)clamp( (int)( 170.0f * flSmooth * flLowFlicker ), 0, 255 ) );
               		}
               		mb2.End(); pMesh2->Draw();
               		pHL2Shield->ColorModulate( 1.0f, 1.0f, 1.0f );
               		pHL2Shield->AlphaModulate( 1.0f );
               	}
 
-              	// 2) Moldura energetica dupla + 2 arcos horizontais sutis (sem bloquear a mira)
-              	if ( pHL2Border )
+              	// 2) Moldura energetica continua e limpa (laserbeam aditivo, sem falhas)
+              	if ( s_pBorderMat )
               	{
-              		pRenderContext->Bind( pHL2Border );
+              		pRenderContext->Bind( s_pBorderMat );
               		IMesh *pBeamMesh = pRenderContext->GetDynamicMesh( true );
               		CMeshBuilder mb;
               		mb.Begin( pBeamMesh, MATERIAL_TRIANGLES, ( kSegs * 4 + 2 ) * 4 );
 
               		unsigned char rB = (unsigned char)clamp( (int)( 55 + flHitPulse * 200.0f ), 0, 255 );
               		unsigned char gB = 228, bB = 255;
-              		unsigned char aB = (unsigned char)clamp( (int)( ( 220.0f + flHitPulse * 35.0f ) * flSmooth ), 0, 255 );
-              		unsigned char aArc = (unsigned char)clamp( (int)( ( 85.0f + flHitPulse * 145.0f ) * flSmooth ), 0, 230 );
-              		float flEdgeW = 0.62f;
-              		float flBScroll = fmodf( gpGlobals->curtime * 0.75f, 1.0f );
+              		unsigned char aB = (unsigned char)clamp( (int)( ( 215.0f + flHitPulse * 40.0f ) * flSmooth * flLowFlicker ), 0, 255 );
+              		unsigned char aArc = (unsigned char)clamp( (int)( ( 75.0f + flHitPulse * 140.0f ) * flSmooth * flLowFlicker ), 0, 220 );
+              		float flEdgeW = 0.56f;
+              		float flBScroll = fmodf( gpGlobals->curtime * 0.55f, 1.0f );
 
               		for ( int i = 0; i < kSegs; i++ )
               		{
               			float f0 = (float)i / kSegs, f1 = (float)( i + 1 ) / kSegs;
               			float u0 = -1.0f + 2.0f * f0, u1 = -1.0f + 2.0f * f1;
               			float t0, b0, z0, t1, b1, z1;
-              			SC_GetShieldArcV5( u0, flHeightScale, t0, b0, z0 );
-              			SC_GetShieldArcV5( u1, flHeightScale, t1, b1, z1 );
+              			SC_GetShieldArcV6( u0, flHeightScale, t0, b0, z0 );
+              			SC_GetShieldArcV6( u1, flHeightScale, t1, b1, z1 );
               			float x0 = u0 * flHalfW, x1 = u1 * flHalfW;
 
               			SC_Emit3DBeamSegment( mb,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, t0, z0 - 0.1f ),
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, t1, z1 - 0.1f ),
-              				camFwd, flEdgeW, f0 * 2.0f + flBScroll, f1 * 2.0f + flBScroll, rB, gB, bB, aB );
+              				camFwd, flEdgeW, f0 + flBScroll, f1 + flBScroll, rB, gB, bB, aB );
               			SC_Emit3DBeamSegment( mb,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, b0, z0 - 0.1f ),
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, b1, z1 - 0.1f ),
-              				camFwd, flEdgeW, f0 * 2.0f - flBScroll, f1 * 2.0f - flBScroll, rB, gB, bB, aB );
+              				camFwd, flEdgeW, f0 - flBScroll, f1 - flBScroll, rB, gB, bB, aB );
 
-              			// 2 arcos internos sutis no terco superior e inferior
               			float yA0 = b0 + ( t0 - b0 ) * 0.78f, yA1 = b1 + ( t1 - b1 ) * 0.78f;
               			float yB0 = b0 + ( t0 - b0 ) * 0.22f, yB1 = b1 + ( t1 - b1 ) * 0.22f;
               			SC_Emit3DBeamSegment( mb,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, yA0, z0 - 0.05f ),
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, yA1, z1 - 0.05f ),
-              				camFwd, 0.22f, f0 + flBScroll, f1 + flBScroll, 80, 235, 255, aArc );
+              				camFwd, 0.20f, f0 + flBScroll, f1 + flBScroll, 80, 235, 255, aArc );
               			SC_Emit3DBeamSegment( mb,
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x0, yB0, z0 - 0.05f ),
               				SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, x1, yB1, z1 - 0.05f ),
-              				camFwd, 0.22f, f0 - flBScroll, f1 - flBScroll, 80, 235, 255, aArc );
+              				camFwd, 0.20f, f0 - flBScroll, f1 - flBScroll, 80, 235, 255, aArc );
               		}
 
               		float et, eb, ez;
-              		SC_GetShieldArcV5( 1.0f, flHeightScale, et, eb, ez );
+              		SC_GetShieldArcV6( 1.0f, flHeightScale, et, eb, ez );
               		SC_Emit3DBeamSegment( mb,
               			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, -flHalfW, et, ez - 0.1f ),
               			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, -flHalfW, eb, ez - 0.1f ),
-              			camFwd, flEdgeW, flBScroll, 1.5f + flBScroll, rB, gB, bB, aB );
+              			camFwd, flEdgeW, flBScroll, 1.0f + flBScroll, rB, gB, bB, aB );
               		SC_Emit3DBeamSegment( mb,
               			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, flHalfW, et, ez - 0.1f ),
               			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, flHalfW, eb, ez - 0.1f ),
-              			camFwd, flEdgeW, flBScroll, 1.5f + flBScroll, rB, gB, bB, aB );
+              			camFwd, flEdgeW, flBScroll, 1.0f + flBScroll, rB, gB, bB, aB );
               		mb.End(); pBeamMesh->Draw();
               	}
 
-              	// 3) 4 nos luminosos sutis nos cantos da barreira (visual Combine limpo)
-              	if ( pHL2Glow )
+              	// 3) 4 brilhos aditivos limpos nos cantos (sem quadrado preto)
+              	if ( s_pGlowMat )
               	{
               		float et, eb, ez;
-              		SC_GetShieldArcV5( 1.0f, flHeightScale, et, eb, ez );
+              		SC_GetShieldArcV6( 1.0f, flHeightScale, et, eb, ez );
               		Vector corners[4] = {
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, -flHalfW, et, ez - 0.2f ),
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp,  flHalfW, et, ez - 0.2f ),
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, -flHalfW, eb, ez - 0.2f ),
-              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp,  flHalfW, eb, ez - 0.2f ),
+              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, -flHalfW, et, ez - 0.18f ),
+              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp,  flHalfW, et, ez - 0.18f ),
+              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp, -flHalfW, eb, ez - 0.18f ),
+              			SC_ShieldLocalToWorld( shCenter, shFwd, shRight, shUp,  flHalfW, eb, ez - 0.18f ),
               		};
-              		float flSz = ( 3.2f + flHitPulse * 2.8f ) * flSmooth;
-              		unsigned char aG = (unsigned char)clamp( (int)( ( 185.0f + flHitPulse * 70.0f ) * flSmooth ), 0, 255 );
-              		pRenderContext->Bind( pHL2Glow );
+              		float flSz = ( 2.6f + flHitPulse * 2.4f ) * flSmooth;
+              		unsigned char aG = (unsigned char)clamp( (int)( ( 175.0f + flHitPulse * 80.0f ) * flSmooth * flLowFlicker ), 0, 255 );
+              		pRenderContext->Bind( s_pGlowMat );
               		IMesh *pGlowMesh = pRenderContext->GetDynamicMesh( true );
               		CMeshBuilder mb;
               		mb.Begin( pGlowMesh, MATERIAL_TRIANGLES, 16 );
@@ -1888,13 +1710,11 @@ jobs:
                       if vr_txt[idx] == "{": depth += 1
                       elif vr_txt[idx] == "}":
                           depth -= 1
-                          if depth == 0:
-                              vr_txt = vr_txt[:idx] + f"\n\tSC_Draw3DCombineShield( {view_arg} );\n" + vr_txt[idx:]
-                              break
+                          if depth == 0: vr_txt = vr_txt[:idx] + f"\n\tSC_Draw3DCombineShield( {view_arg} );\n" + vr_txt[idx:]; break
                       idx += 1
                   with open(vr_path, "w", encoding="utf-8") as f:
                       f.write(vr_txt)
-                  print("6/8 Escudo 3D V5 ok.")
+                  print("6/8 Escudo 3D V6 ok.")
 
           cyan_helper = textwrap.dedent(r"""
           static bool SC_IsHudCyanActive( void )
@@ -1945,7 +1765,7 @@ jobs:
           print("7/8 HUD azul-ciano ok.")
 
           # =====================================================================
-          # 7) CLIENTE: MOD MENU + SUPER COMBINE + 5 BOTOES SEM DUPLICACAO
+          # 7) CLIENTE: MOD MENU + SUPER COMBINE + BARRA "ENERGIA DO ESCUDO"
           # =====================================================================
           found_touch_texs = []
           for tf in glob.glob("**/touch.cpp", recursive=True):
@@ -1987,8 +1807,9 @@ jobs:
 
           if "class CModMenuFrame" not in cm_txt:
               client_all_code = textwrap.dedent(r"""
-              static bool SC_GetCvarBool( const char *szName ) { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetBool() : false; }
-              static int  SC_GetCvarInt( const char *szName )  { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetInt() : 0; }
+              static bool  SC_GetCvarBool( const char *szName )  { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetBool() : false; }
+              static int   SC_GetCvarInt( const char *szName )   { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetInt() : 0; }
+              static float SC_GetCvarFloat( const char *szName ) { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetFloat() : 0.0f; }
 
               class CModToggleButton : public vgui::Button
               {
@@ -2165,21 +1986,103 @@ jobs:
               	}
               };
 
+              // Overlay da Visao Noturna + Barra HUD "ENERGIA DO ESCUDO" (estilo Energia Auxiliar)
               class CSCOverlayPanel : public vgui::Panel
               {
               	DECLARE_CLASS_SIMPLE( CSCOverlayPanel, vgui::Panel );
               public:
-              	CSCOverlayPanel( vgui::VPANEL parent ) : BaseClass( NULL, "SCOverlayPanel" )
-              	{ SetParent( parent ); SetPaintBackgroundEnabled( false ); SetPaintBorderEnabled( false ); SetMouseInputEnabled( false ); SetKeyBoardInputEnabled( false ); SetZPos( -100 ); SetVisible( false ); }
+              	vgui::HFont m_hHudFont;
+              	CSCOverlayPanel( vgui::VPANEL parent ) : BaseClass( NULL, "SCOverlayPanel" ), m_hHudFont( vgui::INVALID_FONT )
+              	{
+              		SetParent( parent ); SetScheme( "ClientScheme" );
+              		SetPaintBackgroundEnabled( false ); SetPaintBorderEnabled( false );
+              		SetMouseInputEnabled( false ); SetKeyBoardInputEnabled( false );
+              		SetZPos( -100 ); SetVisible( false );
+              	}
+              	virtual void ApplySchemeSettings( vgui::IScheme *pScheme )
+              	{
+              		BaseClass::ApplySchemeSettings( pScheme );
+              		m_hHudFont = pScheme->GetFont( "HudHintTextSmall", true );
+              		if ( !m_hHudFont ) m_hHudFont = pScheme->GetFont( "HudSelectionText", true );
+              		if ( !m_hHudFont ) m_hHudFont = pScheme->GetFont( "DefaultSmall", true );
+              		if ( !m_hHudFont ) m_hHudFont = pScheme->GetFont( "Default", true );
+              	}
               	virtual void Paint( void )
               	{
-              		if ( !SC_GetCvarBool( "mod_super_combine" ) || !SC_GetCvarBool( "mod_sc_nvg" ) ) return;
+              		if ( !SC_GetCvarBool( "mod_super_combine" ) ) return;
               		int sw, sh; vgui::surface()->GetScreenSize( sw, sh ); SetBounds( 0, 0, sw, sh );
-              		vgui::surface()->DrawSetColor( Color( 48, 185, 255, 24 ) ); vgui::surface()->DrawFilledRect( 0, 0, sw, sh );
-              		int m = clamp( sh / 24, 14, 28 ), len = clamp( sh / 14, 24, 48 );
-              		vgui::surface()->DrawSetColor( Color( 110, 235, 255, 115 ) );
-              		vgui::surface()->DrawFilledRect( m, m, m + len, m + 3 ); vgui::surface()->DrawFilledRect( m, m, m + 3, m + len );
-              		vgui::surface()->DrawFilledRect( sw - m - len, m, sw - m, m + 3 ); vgui::surface()->DrawFilledRect( sw - m - 3, m, sw - m, m + len );
+
+              		if ( SC_GetCvarBool( "mod_sc_nvg" ) )
+              		{
+              			vgui::surface()->DrawSetColor( Color( 48, 185, 255, 24 ) ); vgui::surface()->DrawFilledRect( 0, 0, sw, sh );
+              			int m = clamp( sh / 24, 14, 28 ), len = clamp( sh / 14, 24, 48 );
+              			vgui::surface()->DrawSetColor( Color( 110, 235, 255, 115 ) );
+              			vgui::surface()->DrawFilledRect( m, m, m + len, m + 3 ); vgui::surface()->DrawFilledRect( m, m, m + 3, m + len );
+              			vgui::surface()->DrawFilledRect( sw - m - len, m, sw - m, m + 3 ); vgui::surface()->DrawFilledRect( sw - m - 3, m, sw - m, m + len );
+              		}
+
+              		bool bShield = SC_GetCvarBool( "mod_sc_shield" );
+              		bool bDepleted = SC_GetCvarBool( "mod_sc_shield_depleted" );
+              		float flEnergy = clamp( SC_GetCvarFloat( "mod_sc_shield_energy" ), 0.0f, 100.0f );
+
+              		if ( bShield || bDepleted || flEnergy < 99.5f )
+              		{
+              			int boxW = clamp( (int)( sh * 0.34f ), 180, (int)( sw * 0.25f ) );
+              			int boxH = clamp( (int)( sh * 0.088f ), 44, 78 );
+              			int boxX = clamp( (int)( sw * 0.165f ), 150, sw - boxW - 20 );
+              			int boxY = (int)( sh * 0.775f );
+
+              			float flPulse = bDepleted ? ( 0.65f + 0.35f * sinf( gpGlobals->curtime * 10.0f ) ) : 1.0f;
+              			Color mainCol = bDepleted ? Color( 255, 68, 42, (int)( 245.0f * flPulse ) ) : Color( 0, 224, 255, 245 );
+              			Color dimCol  = bDepleted ? Color( 160, 35, 25, 65 ) : Color( 0, 145, 185, 55 );
+              			Color brdCol  = bDepleted ? Color( 255, 75, 48, 120 ) : Color( 0, 210, 255, 85 );
+
+              			// Caixa estilo Energia Auxiliar do HL2
+              			vgui::surface()->DrawSetColor( Color( 0, 0, 0, 118 ) );
+              			vgui::surface()->DrawFilledRect( boxX, boxY, boxX + boxW, boxY + boxH );
+              			vgui::surface()->DrawSetColor( brdCol );
+              			vgui::surface()->DrawOutlinedRect( boxX, boxY, boxX + boxW, boxY + boxH );
+
+              			int padX = clamp( boxW / 18, 8, 16 );
+              			int padY = clamp( boxH / 7, 5, 10 );
+
+              			if ( m_hHudFont )
+              			{
+              				static const wchar_t kLabel[] = L"ENERGIA DO ESCUDO";
+              				vgui::surface()->DrawSetTextFont( m_hHudFont );
+              				vgui::surface()->DrawSetTextColor( mainCol );
+              				vgui::surface()->DrawSetTextPos( boxX + padX, boxY + padY );
+              				vgui::surface()->DrawPrintText( kLabel, (int)( sizeof(kLabel) / sizeof(wchar_t) ) - 1 );
+              			}
+
+              			// 10 segmentos de energia estilo Aux Power
+              			const int kChunks = 10;
+              			int barX = boxX + padX;
+              			int barW = boxW - ( padX * 2 );
+              			int barH = clamp( (int)( boxH * 0.28f ), 9, 22 );
+              			int barY = boxY + boxH - padY - barH;
+              			int gap = clamp( barW / 42, 3, 6 );
+              			int chunkW = ( barW - gap * ( kChunks - 1 ) ) / kChunks;
+              			float flExact = ( flEnergy / 100.0f ) * (float)kChunks;
+
+              			for ( int i = 0; i < kChunks; i++ )
+              			{
+              				int cx = barX + i * ( chunkW + gap );
+              				vgui::surface()->DrawSetColor( dimCol );
+              				vgui::surface()->DrawFilledRect( cx, barY, cx + chunkW, barY + barH );
+
+              				float flFrac = clamp( flExact - (float)i, 0.0f, 1.0f );
+              				if ( flFrac > 0.01f )
+              				{
+              					int fillW = (int)( chunkW * flFrac + 0.5f );
+              					if ( fillW > 0 )
+              					{
+              						vgui::surface()->DrawSetColor( mainCol );
+              						vgui::surface()->DrawFilledRect( cx, barY, cx + fillW, barY + barH );
+              					}
+              				}
+              			}
+              		}
               	}
               };
 
@@ -2231,8 +2134,7 @@ jobs:
               	if ( !effects ) return;
               	C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
               	if ( !pLocal ) return;
-              	Vector vecEye = pLocal->EyePosition(), vecFwd;
-              	AngleVectors( pLocal->EyeAngles(), &vecFwd );
+              	Vector vecEye = pLocal->EyePosition(), vecFwd; AngleVectors( pLocal->EyeAngles(), &vecFwd );
               	dlight_t *dl1 = effects->CL_AllocDlight( 5456641 );
               	if ( dl1 ) { dl1->origin = vecEye; dl1->color.r = 155; dl1->color.g = 225; dl1->color.b = 255; dl1->color.exponent = 2; dl1->radius = 780.0f; dl1->die = gpGlobals->curtime + 0.12f; dl1->decay = 0.0f; }
               	trace_t tr; UTIL_TraceLine( vecEye, vecEye + vecFwd * 460.0f, MASK_SOLID_BRUSHONLY, pLocal, COLLISION_GROUP_NONE, &tr );
@@ -2325,11 +2227,17 @@ jobs:
               	}
               	virtual void Update( float frametime )
               	{
-              		bool bSuper = SC_GetCvarBool( "mod_super_combine" ), bNvg = bSuper && SC_GetCvarBool( "mod_sc_nvg" );
+              		bool bSuper = SC_GetCvarBool( "mod_super_combine" );
+              		bool bNvg = bSuper && SC_GetCvarBool( "mod_sc_nvg" );
+              		bool bShield = bSuper && SC_GetCvarBool( "mod_sc_shield" );
+              		bool bDepleted = bSuper && SC_GetCvarBool( "mod_sc_shield_depleted" );
+              		float flEnergy = SC_GetCvarFloat( "mod_sc_shield_energy" );
+              		bool bShowOverlay = bNvg || ( bSuper && ( bShield || bDepleted || flEnergy < 99.5f ) );
+
               		SC_UpdateVisorOverlay( bSuper ); SC_ApplyCombineArmMaterial( bSuper );
               		if ( bNvg ) SC_UpdateNightVisionLights();
               		if ( !bSuper && g_pSCSummonFrame && g_pSCSummonFrame->IsVisible() ) g_pSCSummonFrame->CloseMenu();
-              		if ( g_pSCOverlay && g_pSCOverlay->IsVisible() != bNvg ) g_pSCOverlay->SetVisible( bNvg );
+              		if ( g_pSCOverlay && g_pSCOverlay->IsVisible() != bShowOverlay ) g_pSCOverlay->SetVisible( bShowOverlay );
               	}
               };
               static CModMenuGameSystem g_ModMenuGameSystem;
@@ -2347,7 +2255,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("8/8 Cliente V5 ok.")
+          print("8/8 Cliente V6 ok.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -2374,9 +2282,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V5)
+      - name: Salvar libserver.so e libclient.so (Super Combine V6)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v5-${{ inputs.arch }}
+          name: hl2-super-combine-v6-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
