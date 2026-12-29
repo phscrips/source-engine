@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V7 (Escudo 3D Mundial)
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V8 (Escudo 3D Ampliado)
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -616,7 +616,7 @@ jobs:
                   print("4/8 Suit Charger ok:", ch_path)
 
           # =====================================================================
-          # 5) SERVIDOR: ESCUDO SOLIDO 3D MUNDIAL + ENERGIA + INVOCACOES + ORDENS
+          # 5) SERVIDOR: ESCUDO SOLIDO 3D MUNDIAL (AMPLIADO) + ENERGIA + INVOCACOES
           # =====================================================================
           has_blocks_los = os.path.exists("game/server/baseentity.h") and ("SetBlocksLOS(" in open("game/server/baseentity.h", "r", encoding="utf-8", errors="ignore").read())
 
@@ -729,7 +729,7 @@ jobs:
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE V7 SERVER: ESCUDO 3D SOLIDO ALINHADO + ENERGIA + INVOCACOES
+          // SUPER COMBINE V8 SERVER: ESCUDO 3D SOLIDO AMPLIADO + ENERGIA + INVOCACOES
           // =========================================================================
           #define SC_MAX_SUMMON_ENTS   32
           #define SC_MAX_ATTACKERS     32
@@ -816,7 +816,7 @@ jobs:
           		SetSolid( SOLID_OBB );
           		SetSolidFlags( FSOLID_NOT_STANDABLE );
           		SetMoveType( MOVETYPE_NONE );
-          		UTIL_SetSize( this, Vector( -6.0f, -24.0f, -28.0f ), Vector( 6.0f, 24.0f, 22.0f ) );
+          		UTIL_SetSize( this, Vector( -6.0f, -30.0f, -28.0f ), Vector( 6.0f, 30.0f, 28.0f ) );
           		SetCollisionGroup( COLLISION_GROUP_NONE );
           		AddEffects( EF_NODRAW );
           		__BLOCKS_LOS_CALL__
@@ -897,7 +897,7 @@ jobs:
           	g_flSCNextPhysBlock = gpGlobals->curtime + 0.04f;
 
           	CBaseEntity *pList[32];
-          	int nFound = UTIL_EntitiesInSphere( pList, 32, vecShieldPos, 54.0f, 0 );
+          	int nFound = UTIL_EntitiesInSphere( pList, 32, vecShieldPos, 58.0f, 0 );
           	for ( int i = 0; i < nFound; i++ )
           	{
           		if ( !mod_sc_shield.GetBool() ) break;
@@ -1356,10 +1356,10 @@ jobs:
               pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/8 Escudo 3D solido + Energia do Escudo server ok.")
+          print("5/8 Escudo 3D solido ampliado + Energia do Escudo server ok.")
 
           # =====================================================================
-          # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (AUTO-DETECCAO DE CLASSE)
+          # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (V8: MAIS LARGO E ALTO)
           # =====================================================================
           for vmf in ("game/shared/baseviewmodel_shared.cpp", "game/client/c_baseviewmodel.cpp"):
               if not os.path.exists(vmf): continue
@@ -1399,8 +1399,7 @@ jobs:
 
           shield_3d_code = textwrap.dedent(r"""
           // =========================================================================
-          // ESCUDO DE ENERGIA COMBINE 3D REAL NO MUNDO DO JOGO (V7)
-          // Z-buffer real do mapa, dupla curvatura, espessura volumetrica, sem metal
+          // ESCUDO DE ENERGIA COMBINE 3D REAL NO MUNDO DO JOGO (V8: MAIS LARGO E ALTO)
           // =========================================================================
           static void SC_Emit3DQuad( CMeshBuilder &mb,
               const Vector &p0, float u0, float v0, const Vector &p1, float u1, float v1,
@@ -1422,19 +1421,19 @@ jobs:
           	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, u2, v2 ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
           }
 
-          static Vector SC_EvalShieldSurfaceV7(
+          static Vector SC_EvalShieldSurfaceV8(
               const Vector &origin, const Vector &vFwd, const Vector &vRight, const Vector &vUp,
               float u, float v, float flScale, float flZOffset )
           {
-          	float flHalfW = 22.8f * flScale;
-          	float wProfile = 1.0f - 0.16f * ( v * v ) - ( v < 0.0f ? 0.14f * ( v * v ) : 0.0f );
+          	float flHalfW = 28.5f * flScale;
+          	float wProfile = 1.0f - 0.14f * ( v * v ) - ( v < 0.0f ? 0.14f * ( v * v ) : 0.0f );
           	float x = u * flHalfW * wProfile;
 
-          	float yTop = ( 19.0f - 4.4f * ( u * u ) ) * flScale;
+          	float yTop = ( 25.0f - 4.8f * ( u * u ) ) * flScale;
           	float yBot = ( -24.5f + 5.6f * ( u * u ) ) * flScale;
           	float y = yBot + ( yTop - yBot ) * ( ( v + 1.0f ) * 0.5f );
 
-          	float z = ( -7.8f * ( u * u ) - 2.2f * ( v * v ) ) * flScale + flZOffset;
+          	float z = ( -8.6f * ( u * u ) - 2.2f * ( v * v ) ) * flScale + flZOffset;
           	return origin + ( vRight * x ) + ( vUp * y ) + ( vFwd * z );
           }
 
@@ -1467,7 +1466,7 @@ jobs:
           		kvE->SetInt( "$vertexcolor", 1 );
           		kvE->SetInt( "$vertexalpha", 1 );
           		kvE->SetInt( "$nocull", 1 );
-          		s_pEdgeMat = materials->CreateMaterial( "__sc_world_shield_edge_v7", kvE );
+          		s_pEdgeMat = materials->CreateMaterial( "__sc_world_shield_edge_v8", kvE );
           	}
 
           	IMaterial *pHL2Shield = materials->FindMaterial( "effects/combineshield/comshieldwall2", TEXTURE_GROUP_CLIENT_EFFECTS, false );
@@ -1507,7 +1506,7 @@ jobs:
           			dl->origin = shCenter;
           			dl->color.r = (byte)( 35 + flHitPulse * 165.0f );
           			dl->color.g = 220; dl->color.b = 255; dl->color.exponent = 1;
-          			dl->radius = 150.0f + flHitPulse * 95.0f;
+          			dl->radius = 155.0f + flHitPulse * 95.0f;
           			dl->die = gpGlobals->curtime + 0.08f; dl->decay = 0.0f;
           		}
           	}
@@ -1525,8 +1524,8 @@ jobs:
           		for ( int c = 0; c <= kCols; c++ )
           		{
           			float uc = -1.0f + 2.0f * ( (float)c / kCols );
-          			vOuter[r][c] = SC_EvalShieldSurfaceV7( shCenter, shFwd, shRight, shUp, uc, vr, flScale, 0.0f );
-          			vInner[r][c] = SC_EvalShieldSurfaceV7( shCenter, shFwd, shRight, shUp, uc, vr, flScale, -flThick );
+          			vOuter[r][c] = SC_EvalShieldSurfaceV8( shCenter, shFwd, shRight, shUp, uc, vr, flScale, 0.0f );
+          			vInner[r][c] = SC_EvalShieldSurfaceV8( shCenter, shFwd, shRight, shUp, uc, vr, flScale, -flThick );
           		}
           	}
 
@@ -1556,10 +1555,10 @@ jobs:
           			{
           				float fu0 = (float)c / kCols, fu1 = (float)( c + 1 ) / kCols;
           				SC_Emit3DQuad( mbO,
-          					vOuter[r + 1][c],     fu0 * 1.5f + flScrollU, fv1 * 1.3f + flScrollV,
-          					vOuter[r + 1][c + 1], fu1 * 1.5f + flScrollU, fv1 * 1.3f + flScrollV,
-          					vOuter[r][c + 1],     fu1 * 1.5f + flScrollU, fv0 * 1.3f + flScrollV,
-          					vOuter[r][c],         fu0 * 1.5f + flScrollU, fv0 * 1.3f + flScrollV,
+          					vOuter[r + 1][c],     fu0 * 1.65f + flScrollU, fv1 * 1.4f + flScrollV,
+          					vOuter[r + 1][c + 1], fu1 * 1.65f + flScrollU, fv1 * 1.4f + flScrollV,
+          					vOuter[r][c + 1],     fu1 * 1.65f + flScrollU, fv0 * 1.4f + flScrollV,
+          					vOuter[r][c],         fu0 * 1.65f + flScrollU, fv0 * 1.4f + flScrollV,
           					120, 232, 255, aO );
           			}
           		}
@@ -1577,10 +1576,10 @@ jobs:
           			{
           				float fu0 = (float)c / kCols, fu1 = (float)( c + 1 ) / kCols;
           				SC_Emit3DQuad( mbI,
-          					vInner[r + 1][c],     fu0 * 1.2f - flScrollU * 0.7f, 1.0f - fv1 * 1.1f - flScrollV,
-          					vInner[r + 1][c + 1], fu1 * 1.2f - flScrollU * 0.7f, 1.0f - fv1 * 1.1f - flScrollV,
-          					vInner[r][c + 1],     fu1 * 1.2f - flScrollU * 0.7f, 1.0f - fv0 * 1.1f - flScrollV,
-          					vInner[r][c],         fu0 * 1.2f - flScrollU * 0.7f, 1.0f - fv0 * 1.1f - flScrollV,
+          					vInner[r + 1][c],     fu0 * 1.3f - flScrollU * 0.7f, 1.0f - fv1 * 1.2f - flScrollV,
+          					vInner[r + 1][c + 1], fu1 * 1.3f - flScrollU * 0.7f, 1.0f - fv1 * 1.2f - flScrollV,
+          					vInner[r][c + 1],     fu1 * 1.3f - flScrollU * 0.7f, 1.0f - fv0 * 1.2f - flScrollV,
+          					vInner[r][c],         fu0 * 1.3f - flScrollU * 0.7f, 1.0f - fv0 * 1.2f - flScrollV,
           					85, 215, 255, aI );
           			}
           		}
@@ -1682,7 +1681,7 @@ jobs:
 
                   with open(cand, "w", encoding="utf-8") as f:
                       f.write(vt)
-                  print(f"6/8 Escudo 3D Mundial V7 aplicado em {cand} -> {cls_name}({raw_params}).")
+                  print(f"6/8 Escudo 3D Mundial V8 aplicado em {cand} -> {cls_name}({raw_params}).")
                   world_shield_patched = True
                   break
               if world_shield_patched:
@@ -2227,7 +2226,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("8/8 Cliente V7 ok.")
+          print("8/8 Cliente V8 ok.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -2254,9 +2253,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V7)
+      - name: Salvar libserver.so e libclient.so (Super Combine V8)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v7-${{ inputs.arch }}
+          name: hl2-super-combine-v8-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
