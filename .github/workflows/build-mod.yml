@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V16 (Olho Ciano Traje Elite + Animacao Maos Elite)
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V16 (Fix Botoes Touch + Olho Ciano + Animacao Traje Elite)
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -665,7 +665,6 @@ jobs:
               	SC_ClearEliteVMCache();
               	if ( !filesystem ) return;
               	static const char *s_szKnownVMs[] = {
-              		"models/weapons/v_hands.mdl",
               		"models/weapons/v_irifle.mdl",
               		"models/weapons/v_smg1.mdl",
               		"models/weapons/v_pistol.mdl",
@@ -680,7 +679,8 @@ jobs:
               		"models/weapons/v_superphyscannon.mdl",
               		"models/weapons/v_bugbait.mdl",
               		"models/weapons/v_alyxgun.mdl",
-              		"models/weapons/v_annabelle.mdl"
+              		"models/weapons/v_annabelle.mdl",
+              		"models/weapons/v_hands.mdl"
               	};
               	const int nKnown = (int)( sizeof( s_szKnownVMs ) / sizeof( s_szKnownVMs[0] ) );
               	bool bOldPrec = CBaseEntity::IsPrecacheAllowed();
@@ -829,34 +829,33 @@ jobs:
                   r'\1\n\tPrecacheModel( "models/combine_super_soldier.mdl" );\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "effects/blueblacklargebeam.vmt" );\n\tPrecacheModel( "effects/strider_muzzle.vmt" );\n\tPrecacheModel( "effects/strider_pinch_dudv.vmt" );\n\tPrecacheModel( "effects/strider_bulge_dudv.vmt" );\n\tPrecacheModel( "sprites/strider_blackball.vmt" );\n\tPrecacheModel( "sprites/steam1.vmt" );\n\tPrecacheModel( "sprites/physbeam.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n\tenginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );\n\tenginesound->PrecacheSound( "ambient/energy/zap7.wav", true );\n\tenginesound->PrecacheSound( "items/suitchargeok1.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/charging.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/fire.wav", true );\n\tSC_PrecacheAllEliteViewModels();\n',
                   hl2p_txt, count=1
               )
-          if "SC_ResolveEliteViewModel" not in hl2p_txt.split("StartAdmireGlovesAnimation", 1)[-1][:1600]:
-              m_adm = re.search(r'(void\s+CHL2_Player::StartAdmireGlovesAnimation\s*\([^)]*\)\s*\{)', hl2p_txt)
-              if m_adm:
-                  b_s = hl2p_txt.find("{", m_adm.end() - 1)
-                  depth, idx = 0, b_s
-                  while idx < len(hl2p_txt):
-                      if hl2p_txt[idx] == "{": depth += 1
-                      elif hl2p_txt[idx] == "}":
-                          depth -= 1
-                          if depth == 0:
-                              body = hl2p_txt[b_s + 1:idx]
-                              new_body = re.sub(
-                                  r'"models/weapons/v_hands\.mdl"',
-                                  'SC_ResolveEliteViewModel( "models/weapons/v_hands.mdl" )',
-                                  body,
-                                  flags=re.IGNORECASE
-                              )
-                              if "SC_ResolveEliteViewModel" not in new_body:
-                                  new_body = re.sub(
-                                      r'(->Set(?:Weapon)?Model\s*\(\s*)([^,)]+)',
-                                      r'\1SC_ResolveEliteViewModel( \2 )',
-                                      new_body,
-                                      count=1
-                                  )
-                              activate_hook = "\n\tif ( mod_sc_campaign_mode.GetInt() == 2 ) mod_super_combine.SetValue( 1 );\n"
-                              hl2p_txt = hl2p_txt[:b_s + 1] + activate_hook + new_body + hl2p_txt[idx:]
-                              break
-                      idx += 1
+          m_adm = re.search(r'(void\s+CHL2_Player::StartAdmireGlovesAnimation\s*\([^)]*\)\s*\{)', hl2p_txt)
+          if m_adm and 'SC_ResolveEliteViewModel( "models/weapons/v_hands.mdl" )' not in hl2p_txt:
+              b_s = hl2p_txt.find("{", m_adm.end() - 1)
+              depth, idx = 0, b_s
+              while idx < len(hl2p_txt):
+                  if hl2p_txt[idx] == "{": depth += 1
+                  elif hl2p_txt[idx] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          adm_body = hl2p_txt[b_s + 1:idx]
+                          adm_prefix = (
+                              '\n\tif ( mod_sc_campaign_mode.GetInt() == 2 && !mod_super_combine.GetBool() )\n'
+                              '\t{\n'
+                              '\t\tmod_super_combine.SetValue( 1 );\n'
+                              '\t\tif ( FlashlightIsOn() ) FlashlightTurnOff();\n'
+                              '\t}\n'
+                          )
+                          adm_body = re.sub(
+                              r'"models/weapons/[Vv]_hands\.mdl"',
+                              'SC_ResolveEliteViewModel( "models/weapons/v_hands.mdl" )',
+                              adm_body
+                          )
+                          hl2p_txt = hl2p_txt[:b_s + 1] + adm_prefix + adm_body + hl2p_txt[idx:]
+                          print("3.5/8 StartAdmireGlovesAnimation -> Elite v_hands.mdl ok.")
+                          break
+                  idx += 1
+
           with open(hl2p_path, "w", encoding="utf-8") as f:
               f.write(hl2p_txt)
           print("3/8 hl2_player ok.")
@@ -926,7 +925,6 @@ jobs:
               ConVar mod_infinite_armor( "mod_infinite_armor", "0", FCVAR_REPLICATED, "Impede o Suit de diminuir ao tomar dano" );
               ConVar mod_super_combine( "mod_super_combine", "0", FCVAR_REPLICATED, "Ativa o Modo Super Combine" );
               ConVar mod_sc_campaign_mode( "mod_sc_campaign_mode", "-1", FCVAR_REPLICATED, "Modo salvo da campanha (-1=aguardando, 0=escolher, 1=Gordon Normal, 2=Super Combine)" );
-              ConVar mod_sc_elite_suit_ent( "mod_sc_elite_suit_ent", "-1", FCVAR_REPLICATED, "Entindex do Traje Elite na capsula do Kleiner para o olho ciano" );
               ConVar mod_sc_shield( "mod_sc_shield", "0", FCVAR_REPLICATED, "Ativa o Escudo frontal Combine" );
               ConVar mod_sc_nvg( "mod_sc_nvg", "0", FCVAR_REPLICATED, "Ativa a Visao Noturna Combine" );
               ConVar mod_sc_shield_hit( "mod_sc_shield_hit", "0", FCVAR_REPLICATED, "Timestamp do ultimo impacto bloqueado pelo Escudo" );
@@ -1016,7 +1014,7 @@ jobs:
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE V16 SERVER: OLHO CIANO + ANIMACAO MAOS ELITE + SAVES SEPARADOS + BELLY CANNON
+          // SUPER COMBINE V16 SERVER: OLHO CIANO + ANIMACAO TRAJE ELITE + SAVES SEPARADOS + BELLY CANNON
           // =========================================================================
           __SC_CONCUSSIVE_DECL__
 
@@ -1102,6 +1100,8 @@ jobs:
           static float            g_flSCLastServerTime = -1.0f;
           static float            g_flSCNextSuitCheck = 0.0f;
           static EHANDLE          g_hSCEliteSuitLight = NULL;
+          static EHANDLE          g_hSCEliteSuitEyeCore = NULL;
+          static EHANDLE          g_hSCEliteSuitEyeHalo = NULL;
 
           static float           g_flSCShieldEnergy = 100.0f;
           static bool            g_bSCShieldDepleted = false;
@@ -1224,6 +1224,8 @@ jobs:
           	g_flSCLastServerTime = -1.0f;
           	g_flSCNextSuitCheck = 0.0f;
           	g_hSCEliteSuitLight = NULL;
+          	g_hSCEliteSuitEyeCore = NULL;
+          	g_hSCEliteSuitEyeHalo = NULL;
           	SC_ResetSummonTimers();
           }
 
@@ -2576,12 +2578,30 @@ jobs:
 
           static void SC_RemoveEliteSuitLight( void )
           {
-          	mod_sc_elite_suit_ent.SetValue( -1 );
-          	if ( g_hSCEliteSuitLight.Get() )
+          	if ( g_hSCEliteSuitLight.Get() )   { UTIL_Remove( g_hSCEliteSuitLight.Get() );   g_hSCEliteSuitLight = NULL; }
+          	if ( g_hSCEliteSuitEyeCore.Get() ) { UTIL_Remove( g_hSCEliteSuitEyeCore.Get() ); g_hSCEliteSuitEyeCore = NULL; }
+          	if ( g_hSCEliteSuitEyeHalo.Get() ) { UTIL_Remove( g_hSCEliteSuitEyeHalo.Get() ); g_hSCEliteSuitEyeHalo = NULL; }
+          }
+
+          static Vector SC_ComputeEliteSuitEyePos( CBaseEntity *pSuit )
+          {
+          	Vector vecFwd; AngleVectors( pSuit->GetAbsAngles(), &vecFwd );
+          	CBaseAnimating *pAnim = pSuit->GetBaseAnimating();
+          	if ( pAnim )
           	{
-          		UTIL_Remove( g_hSCEliteSuitLight.Get() );
-          		g_hSCEliteSuitLight = NULL;
+          		int iAtt = pAnim->LookupAttachment( "eyes" );
+          		if ( iAtt <= 0 ) iAtt = pAnim->LookupAttachment( "forward" );
+          		if ( iAtt > 0 )
+          		{
+          			Vector vecPos; QAngle angPos;
+          			if ( pAnim->GetAttachment( iAtt, vecPos, angPos ) )
+          			{
+          				Vector vecAttFwd; AngleVectors( angPos, &vecAttFwd );
+          				return vecPos + ( vecAttFwd * 2.1f );
+          			}
+          		}
           	}
+          	return pSuit->GetAbsOrigin() + Vector( 0.0f, 0.0f, 64.5f ) + ( vecFwd * 7.2f );
           }
 
           static void SC_UpdateEliteSuitDisplay( CBasePlayer *pPlayer )
@@ -2608,6 +2628,7 @@ jobs:
           			bool bOldPrec = CBaseEntity::IsPrecacheAllowed();
           			CBaseEntity::SetAllowPrecache( true );
           			CBaseEntity::PrecacheModel( "models/combine_super_soldier.mdl" );
+          			CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
           			CBaseEntity::SetAllowPrecache( bOldPrec );
 
           			pEnt->SetModel( "models/combine_super_soldier.mdl" );
@@ -2632,11 +2653,12 @@ jobs:
           				pAnim->SetBodygroup( 0, 0 );
           			}
           		}
+          		// Marca exclusiva para o cliente aplicar o shader de olho azul-ciano somente no Traje Elite
+          		pEnt->SetRenderColor( 254, 255, 255 );
           	}
 
           	if ( pFoundSuit && !pFoundSuit->IsEffectActive( EF_NODRAW ) )
           	{
-          		mod_sc_elite_suit_ent.SetValue( pFoundSuit->entindex() );
           		if ( !g_hSCEliteSuitLight.Get() )
           		{
           			CBaseEntity *pL = CreateEntityByName( "light_dynamic" );
@@ -2656,6 +2678,46 @@ jobs:
           		else
           		{
           			g_hSCEliteSuitLight.Get()->SetAbsOrigin( pFoundSuit->GetAbsOrigin() + Vector( 0.0f, 0.0f, 46.0f ) );
+          		}
+
+          		Vector vecEyePos = SC_ComputeEliteSuitEyePos( pFoundSuit );
+          		if ( !g_hSCEliteSuitEyeHalo.Get() )
+          		{
+          			bool bOldPrec = CBaseEntity::IsPrecacheAllowed(); CBaseEntity::SetAllowPrecache( true );
+          			CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
+          			CBaseEntity::SetAllowPrecache( bOldPrec );
+          			CSprite *pHalo = CSprite::SpriteCreate( "sprites/glow01.vmt", vecEyePos, false );
+          			if ( pHalo )
+          			{
+          				pHalo->SetMoveType( MOVETYPE_NONE );
+          				pHalo->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          				pHalo->SetTransparency( kRenderTransAdd, 0, 215, 255, 235, kRenderFxNoDissipation );
+          				pHalo->SetBrightness( 235 );
+          				pHalo->SetScale( 0.16f );
+          				g_hSCEliteSuitEyeHalo = pHalo;
+          			}
+          		}
+          		else
+          		{
+          			g_hSCEliteSuitEyeHalo.Get()->SetAbsOrigin( vecEyePos );
+          		}
+
+          		if ( !g_hSCEliteSuitEyeCore.Get() )
+          		{
+          			CSprite *pCore = CSprite::SpriteCreate( "sprites/glow01.vmt", vecEyePos, false );
+          			if ( pCore )
+          			{
+          				pCore->SetMoveType( MOVETYPE_NONE );
+          				pCore->AddEFlags( EFL_FORCE_CHECK_TRANSMIT );
+          				pCore->SetTransparency( kRenderTransAdd, 155, 248, 255, 255, kRenderFxNoDissipation );
+          				pCore->SetBrightness( 255 );
+          				pCore->SetScale( 0.065f );
+          				g_hSCEliteSuitEyeCore = pCore;
+          			}
+          		}
+          		else
+          		{
+          			g_hSCEliteSuitEyeCore.Get()->SetAbsOrigin( vecEyePos );
           		}
           	}
           	else
@@ -2727,7 +2789,6 @@ jobs:
           		SC_ClearEliteVMCache();
           		mod_sc_summon_count.SetValue( 0 );
           		mod_sc_campaign_mode.SetValue( -1 );
-          		mod_sc_elite_suit_ent.SetValue( -1 );
           		mod_sc_shield.SetValue( 0 );
           		if ( gpGlobals && gpGlobals->eLoadType == MapLoad_Background )
           		{
@@ -2745,7 +2806,6 @@ jobs:
           	{
           		SC_ClearTrackingArrays();
           		mod_sc_campaign_mode.SetValue( -1 );
-          		mod_sc_elite_suit_ent.SetValue( -1 );
           	}
           	virtual void LevelShutdownPreEntity( void )
           	{
@@ -2791,7 +2851,7 @@ jobs:
           					pPlayer->EmitSound( "items/suitchargeok1.wav" );
           				}
           			}
-          			if ( g_hSCEliteSuitLight.Get() ) SC_RemoveEliteSuitLight();
+          			if ( g_hSCEliteSuitLight.Get() || g_hSCEliteSuitEyeCore.Get() || g_hSCEliteSuitEyeHalo.Get() ) SC_RemoveEliteSuitLight();
           		}
           		else
           		{
@@ -2917,27 +2977,10 @@ jobs:
           static void SC_SyncPlayerEliteViewModel( CBasePlayer *pPlayer )
           {
           	if ( !pPlayer || !pPlayer->IsAlive() || pPlayer->IsInAVehicle() ) return;
+          	CBaseCombatWeapon *pWep = pPlayer->GetActiveWeapon();
+          	if ( !pWep ) return;
           	CBaseViewModel *pVM = pPlayer->GetViewModel( 0 );
           	if ( !pVM || pVM->IsEffectActive( EF_NODRAW ) ) return;
-
-          	CBaseCombatWeapon *pWep = pPlayer->GetActiveWeapon();
-          	if ( !pWep )
-          	{
-          		const char *szCurH = STRING( pVM->GetModelName() );
-          		if ( szCurH && Q_stristr( szCurH, "v_hands.mdl" ) != NULL )
-          		{
-          			const char *szWantH = SC_ResolveEliteViewModel( "models/weapons/v_hands.mdl" );
-          			if ( szWantH && szWantH[0] && Q_stricmp( szCurH, szWantH ) != 0 )
-          			{
-          				float flCycle = pVM->GetCycle();
-          				pVM->SetModel( szWantH );
-          				int iSeq = pVM->SelectWeightedSequence( ACT_VM_IDLE );
-          				pVM->SendViewModelMatchingSequence( iSeq >= 0 ? iSeq : 0 );
-          				pVM->SetCycle( flCycle );
-          			}
-          		}
-          		return;
-          	}
 
           	const char *szWant = SC_ResolveEliteViewModel( pWep->GetViewModel( 0 ) );
           	if ( !szWant || !szWant[0] ) return;
@@ -2954,9 +2997,9 @@ jobs:
           {
           	SC_PrecacheAllEliteViewModels();
           	static const char *s_szCheck[] = {
-          		"v_hands", "v_irifle", "v_smg1", "v_pistol", "v_357", "v_shotgun", "v_crossbow",
+          		"v_irifle", "v_smg1", "v_pistol", "v_357", "v_shotgun", "v_crossbow",
           		"v_rpg", "v_grenade", "v_crowbar", "v_stunbaton", "v_physcannon",
-          		"v_superphyscannon", "v_bugbait"
+          		"v_superphyscannon", "v_bugbait", "v_hands"
           	};
           	Msg( "[SuperCombine] Pasta: hl2/models/weapons/sc_elite/\n" );
           	int nFound = 0;
@@ -3408,147 +3451,6 @@ jobs:
 
           	pRenderContext->PopMatrix();
           }
-
-          static void SC_DrawEliteSuitCyanEye( void )
-          {
-          	if ( !materials || !cvar ) return;
-          	static ConVar *s_pMode = NULL, *s_pSuitEnt = NULL;
-          	if ( !s_pMode ) s_pMode = cvar->FindVar( "mod_sc_campaign_mode" );
-          	if ( !s_pSuitEnt ) s_pSuitEnt = cvar->FindVar( "mod_sc_elite_suit_ent" );
-          	if ( !s_pMode || s_pMode->GetInt() != 2 || !s_pSuitEnt ) return;
-
-          	int iEntIdx = s_pSuitEnt->GetInt();
-          	if ( iEntIdx <= 0 ) return;
-
-          	C_BaseEntity *pSuit = ClientEntityList().GetBaseEntity( iEntIdx );
-          	if ( !pSuit || pSuit->IsDormant() || pSuit->IsEffectActive( EF_NODRAW ) ) return;
-
-          	C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
-          	if ( !pLocal ) return;
-
-          	Vector vecEyePos = vec3_origin;
-          	QAngle angEye = pSuit->GetAbsAngles();
-          	Vector vecFwd, vecRight, vecUp;
-          	bool bGotAtt = false;
-
-          	C_BaseAnimating *pAnim = pSuit->GetBaseAnimating();
-          	if ( pAnim )
-          	{
-          		int iAtt = pAnim->LookupAttachment( "eyes" );
-          		if ( iAtt > 0 && pAnim->GetAttachment( iAtt, vecEyePos, angEye ) )
-          			bGotAtt = true;
-          	}
-          	AngleVectors( angEye, &vecFwd, &vecRight, &vecUp );
-          	if ( !bGotAtt )
-          		vecEyePos = pSuit->GetAbsOrigin() + Vector( 0.0f, 0.0f, 64.5f ) + ( vecFwd * 4.5f );
-
-          	Vector vecToCam = pLocal->EyePosition() - vecEyePos;
-          	float flCamDist = vecToCam.NormalizeInPlace();
-          	if ( flCamDist > 1800.0f || DotProduct( vecFwd, vecToCam ) < -0.15f ) return;
-
-          	static IMaterial *s_pEyeLensMat = NULL;
-          	static IMaterial *s_pEyeGlowMat = NULL;
-          	if ( !s_pEyeLensMat )
-          	{
-          		KeyValues *kvL = new KeyValues( "UnlitGeneric" );
-          		kvL->SetString( "$basetexture", "sprites/glow01" );
-          		kvL->SetInt( "$translucent", 1 );
-          		kvL->SetInt( "$vertexcolor", 1 );
-          		kvL->SetInt( "$vertexalpha", 1 );
-          		kvL->SetInt( "$nocull", 1 );
-          		s_pEyeLensMat = materials->CreateMaterial( "__sc_elite_suit_eye_lens_v16", kvL );
-          	}
-          	if ( !s_pEyeGlowMat )
-          	{
-          		KeyValues *kvG = new KeyValues( "UnlitGeneric" );
-          		kvG->SetString( "$basetexture", "sprites/glow01" );
-          		kvG->SetInt( "$additive", 1 );
-          		kvG->SetInt( "$vertexcolor", 1 );
-          		kvG->SetInt( "$vertexalpha", 1 );
-          		kvG->SetInt( "$nocull", 1 );
-          		s_pEyeGlowMat = materials->CreateMaterial( "__sc_elite_suit_eye_glow_v16", kvG );
-          	}
-
-          	float flPulse = 0.88f + 0.12f * sinf( gpGlobals->curtime * 3.5f );
-
-          	CMatRenderContextPtr pRenderContext( materials );
-          	pRenderContext->MatrixMode( MATERIAL_MODEL );
-          	pRenderContext->PushMatrix();
-          	pRenderContext->LoadIdentity();
-
-          	if ( s_pEyeLensMat )
-          	{
-          		const int kSegs = 12;
-          		Vector vApex = vecEyePos + ( vecFwd * 1.65f );
-          		Vector vR1[kSegs], vR2[kSegs], vR3[kSegs];
-          		for ( int i = 0; i < kSegs; i++ )
-          		{
-          			float flA = ( 6.2831853f * (float)i ) / (float)kSegs;
-          			Vector vDir = ( vecRight * cosf( flA ) ) + ( vecUp * sinf( flA ) );
-          			vR1[i] = vecEyePos + ( vecFwd * 1.25f ) + ( vDir * 1.15f );
-          			vR2[i] = vecEyePos + ( vecFwd * 0.75f ) + ( vDir * 1.85f );
-          			vR3[i] = vecEyePos + ( vecFwd * 0.35f ) + ( vDir * 2.35f );
-          		}
-
-          		pRenderContext->Bind( s_pEyeLensMat );
-          		IMesh *pLensMesh = pRenderContext->GetDynamicMesh( true );
-          		CMeshBuilder mbL;
-          		mbL.Begin( pLensMesh, MATERIAL_TRIANGLES, kSegs * 5 );
-          		for ( int i = 0; i < kSegs; i++ )
-          		{
-          			int j = ( i + 1 ) % kSegs;
-          			// Centro branco-ciano -> anel 1 ciano solido (cobre totalmente o olho vermelho)
-          			mbL.Position3f( vApex.x, vApex.y, vApex.z );     mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 205, 255, 255, 255 ); mbL.AdvanceVertex();
-          			mbL.Position3f( vR1[i].x, vR1[i].y, vR1[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
-          			mbL.Position3f( vR1[j].x, vR1[j].y, vR1[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
-
-          			// Anel 1 -> Anel 2 (ciano eletrico)
-          			mbL.Position3f( vR1[i].x, vR1[i].y, vR1[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
-          			mbL.Position3f( vR2[i].x, vR2[i].y, vR2[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
-          			mbL.Position3f( vR2[j].x, vR2[j].y, vR2[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
-          			mbL.Position3f( vR1[i].x, vR1[i].y, vR1[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
-          			mbL.Position3f( vR2[j].x, vR2[j].y, vR2[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
-          			mbL.Position3f( vR1[j].x, vR1[j].y, vR1[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
-
-          			// Anel 2 -> Anel 3 (suavizacao transparente nas bordas)
-          			mbL.Position3f( vR2[i].x, vR2[i].y, vR2[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
-          			mbL.Position3f( vR3[i].x, vR3[i].y, vR3[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 165, 255, 0 );     mbL.AdvanceVertex();
-          			mbL.Position3f( vR3[j].x, vR3[j].y, vR3[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 165, 255, 0 );     mbL.AdvanceVertex();
-          			mbL.Position3f( vR2[i].x, vR2[i].y, vR2[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
-          			mbL.Position3f( vR3[j].x, vR3[j].y, vR3[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 165, 255, 0 );     mbL.AdvanceVertex();
-          			mbL.Position3f( vR2[j].x, vR2[j].y, vR2[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
-          		}
-          		mbL.End();
-          		pLensMesh->Draw();
-          	}
-
-          	if ( s_pEyeGlowMat )
-          	{
-          		Vector vecGlowPos = vecEyePos + ( vecFwd * 2.05f );
-          		Vector vecWorldUp( 0.0f, 0.0f, 1.0f );
-          		Vector vecCamR = CrossProduct( vecWorldUp, vecToCam );
-          		if ( vecCamR.NormalizeInPlace() < 0.01f ) vecCamR = vecRight;
-          		Vector vecCamU = CrossProduct( vecToCam, vecCamR );
-          		vecCamU.NormalizeInPlace();
-
-          		float flR = 6.2f * flPulse;
-          		Vector p0 = vecGlowPos - ( vecCamR * flR ) + ( vecCamU * flR );
-          		Vector p1 = vecGlowPos + ( vecCamR * flR ) + ( vecCamU * flR );
-          		Vector p2 = vecGlowPos + ( vecCamR * flR ) - ( vecCamU * flR );
-          		Vector p3 = vecGlowPos - ( vecCamR * flR ) - ( vecCamU * flR );
-          		unsigned char aG = (unsigned char)clamp( (int)( 205.0f * flPulse ), 0, 255 );
-
-          		pRenderContext->Bind( s_pEyeGlowMat );
-          		IMesh *pGlowMesh = pRenderContext->GetDynamicMesh( true );
-          		CMeshBuilder mbG;
-          		mbG.Begin( pGlowMesh, MATERIAL_TRIANGLES, 4 );
-          		SC_Emit3DQuad( mbG, p0, 0.0f, 0.0f, p1, 1.0f, 0.0f, p2, 1.0f, 1.0f, p3, 0.0f, 1.0f, 0, 224, 255, aG );
-          		mbG.End();
-          		pGlowMesh->Draw();
-          	}
-
-          	pRenderContext->PopMatrix();
-          }
           """)
 
           view_candidates = []
@@ -3586,11 +3488,11 @@ jobs:
 
                   if bool_params and "DrawTranslucentRenderables" in m_hook.group(1):
                       cond = " && ".join(f"!{bp}" for bp in bool_params)
-                      call_line = f"\n\tif ( {cond} ) {{ SC_DrawWorld3DCombineShield(); SC_DrawEliteSuitCyanEye(); }}\n"
+                      call_line = f"\n\tif ( {cond} ) SC_DrawWorld3DCombineShield();\n"
                   else:
-                      call_line = "\n\tSC_DrawWorld3DCombineShield();\n\tSC_DrawEliteSuitCyanEye();\n"
+                      call_line = "\n\tSC_DrawWorld3DCombineShield();\n"
 
-                  req_incs = ('#include "KeyValues.h"', '#include "iefx.h"', '#include "dlight.h"', '#include "c_baseplayer.h"', '#include "cliententitylist.h"', '#include "c_baseanimating.h"', '#include "materialsystem/imesh.h"', '#include "materialsystem/imaterial.h"')
+                  req_incs = ('#include "KeyValues.h"', '#include "iefx.h"', '#include "dlight.h"', '#include "c_baseplayer.h"', '#include "materialsystem/imesh.h"', '#include "materialsystem/imaterial.h"')
                   miss_v = [inc for inc in req_incs if inc not in vt]
                   if miss_v:
                       inc_s = "\n".join(miss_v) + "\n"
@@ -3670,11 +3572,88 @@ jobs:
           print("7/8 HUD azul-ciano ok.")
 
           # =====================================================================
-          # 7) CLIENTE: MOD MENU + ESCOLHA POR SAVE + BOTOES DINAMICOS (V16)
+          # 7) CLIENTE: FIX BOTOES TOUCH + OLHO CIANO + MOD MENU + ESCOLHA POR SAVE (V16)
           # =====================================================================
+          # 7A) Olho azul-ciano exclusivo do Traje Elite no laboratorio do Kleiner (c_baseanimating.cpp)
+          cba_path = "game/client/c_baseanimating.cpp"
+          if os.path.exists(cba_path):
+              with open(cba_path, "r", encoding="utf-8", errors="ignore") as f:
+                  cba_txt = f.read()
+              if "CSCEliteSuitCyanEyeScope" not in cba_txt:
+                  cbeh_txt = open("game/client/c_baseentity.h", "r", encoding="utf-8", errors="ignore").read() if os.path.exists("game/client/c_baseentity.h") else ""
+                  rc_check = (
+                      "( pEnt->GetRenderColorR() != 254 || pEnt->GetRenderColorG() != 255 || pEnt->GetRenderColorB() != 255 )"
+                      if "GetRenderColorR(" in cbeh_txt
+                      else "( pEnt->GetRenderColor().r != 254 || pEnt->GetRenderColor().g != 255 || pEnt->GetRenderColor().b != 255 )"
+                  )
+                  npc_check = "pEnt->IsNPC()" if "IsNPC(" in cbeh_txt else "pEnt->IsBaseCombatCharacter()"
+                  cba_incs = ('#include "KeyValues.h"', '#include "materialsystem/imaterial.h"', '#include "engine/ivmodelrender.h"', '#include "engine/ivmodelinfo.h"')
+                  miss_cba = [inc for inc in cba_incs if inc not in cba_txt]
+                  if miss_cba:
+                      inc_c = "\n".join(miss_cba) + "\n"
+                      cba_txt = cba_txt.replace('#include "tier0/memdbgon.h"', inc_c + '#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in cba_txt else inc_c + cba_txt
+                  cyan_eye_scope = textwrap.dedent(r"""
+                  struct CSCEliteSuitCyanEyeScope
+                  {
+                  	bool m_bOverridden;
+                  	CSCEliteSuitCyanEyeScope( C_BaseAnimating *pEnt ) : m_bOverridden( false )
+                  	{
+                  		if ( !pEnt || !materials || !modelrender || !modelinfo || !cvar ) return;
+                  		if ( pEnt->IsPlayer() || __NPC_CHECK__ ) return;
+                  		if ( __RC_CHECK__ ) return;
+                  		static ConVar *s_pCM = NULL;
+                  		if ( !s_pCM ) s_pCM = cvar->FindVar( "mod_sc_campaign_mode" );
+                  		if ( !s_pCM || s_pCM->GetInt() != 2 ) return;
+                  		const model_t *pMdl = pEnt->GetModel();
+                  		if ( !pMdl ) return;
+                  		const char *szMdl = modelinfo->GetModelName( pMdl );
+                  		if ( !szMdl || Q_stristr( szMdl, "combine_super_soldier" ) == NULL ) return;
+
+                  		static IMaterial *s_pCyanEliteMat = NULL;
+                  		if ( !s_pCyanEliteMat )
+                  		{
+                  			KeyValues *kv = new KeyValues( "VertexLitGeneric" );
+                  			kv->SetString( "$basetexture", "models/combine_soldier/combine_elite" );
+                  			kv->SetInt( "$model", 1 );
+                  			kv->SetInt( "$selfillum", 1 );
+                  			kv->SetString( "$selfillumtint", "[0.0 2.5 3.5]" );
+                  			s_pCyanEliteMat = materials->CreateMaterial( "__sc_elite_suit_cyan_eye_v16", kv );
+                  		}
+                  		if ( s_pCyanEliteMat && !s_pCyanEliteMat->IsErrorMaterial() )
+                  		{
+                  			modelrender->ForcedMaterialOverride( s_pCyanEliteMat );
+                  			m_bOverridden = true;
+                  		}
+                  	}
+                  	~CSCEliteSuitCyanEyeScope()
+                  	{
+                  		if ( m_bOverridden && modelrender )
+                  			modelrender->ForcedMaterialOverride( NULL );
+                  	}
+                  };
+                  """).replace("__NPC_CHECK__", npc_check).replace("__RC_CHECK__", rc_check)
+                  cba_new, n_cba = re.subn(
+                      r'(int\s+C_BaseAnimating::InternalDrawModel\s*\([^)]*\)\s*\{)',
+                      lambda m: cyan_eye_scope + "\n" + m.group(1) + "\n\tCSCEliteSuitCyanEyeScope _scEliteCyanEye( this );\n",
+                      cba_txt, count=1
+                  )
+                  if n_cba == 0:
+                      cba_new, n_cba = re.subn(
+                          r'(int\s+C_BaseAnimating::DrawModel\s*\([^)]*\)\s*\{)',
+                          lambda m: cyan_eye_scope + "\n" + m.group(1) + "\n\tCSCEliteSuitCyanEyeScope _scEliteCyanEye( this );\n",
+                          cba_txt, count=1
+                      )
+                  if n_cba > 0:
+                      with open(cba_path, "w", encoding="utf-8") as f:
+                          f.write(cba_new)
+                      print("7.2/8 Shader olho azul-ciano exclusivo aplicado em c_baseanimating.cpp.")
+
+          # 7B) Hook direto em touch.cpp para ocultar/exibir botoes Combine sem jamais deleta-los
           found_touch_texs = []
+          touch_cpp_path = None
           touch_cpp_txt = ""
           for tf in glob.glob("**/touch.cpp", recursive=True):
+              touch_cpp_path = tf
               with open(tf, "r", encoding="utf-8", errors="ignore") as f:
                   touch_cpp_txt = f.read()
                   found_touch_texs = list(dict.fromkeys(re.findall(r'"(vgui/touch/[^"]+)"', touch_cpp_txt)))
@@ -3690,13 +3669,94 @@ jobs:
           tex_summon   = pick_tex(["show_weapons", "weapons", "squad", "jump", "menu"])
           tex_order    = pick_tex(["squad", "use", "zoom", "attack2", "jump", "menu"])
 
-          if '"touch_hide"' in touch_cpp_txt and '"touch_show"' in touch_cpp_txt:
-              touch_hide_cmd, touch_show_cmd = "touch_hide", "touch_show"
-          elif '"touch_hidebutton"' in touch_cpp_txt and '"touch_showbutton"' in touch_cpp_txt:
-              touch_hide_cmd, touch_show_cmd = "touch_hidebutton", "touch_showbutton"
-          else:
-              touch_hide_cmd, touch_show_cmd = "", ""
-          print(f"7.5/8 Touch hide/show detectado: hide='{touch_hide_cmd}', show='{touch_show_cmd}'")
+          touch_cpp_hooked = False
+          if touch_cpp_path and "TOUCH_FL_HIDE" in touch_cpp_txt and "SC_IsTouchBtnHidden" not in touch_cpp_txt:
+              touch_h_path = touch_cpp_path[:-4] + ".h"
+              touch_all_txt = touch_cpp_txt + ("\n" + open(touch_h_path, "r", encoding="utf-8", errors="ignore").read() if os.path.exists(touch_h_path) else "")
+              cmd_field = "command" if re.search(r'(?:->|\.)command\b|\bchar\s+command\s*\[', touch_all_txt) else ("cmd" if re.search(r'(?:->|\.)cmd\b|\bchar\s+cmd\s*\[', touch_all_txt) else "")
+              name_field = "name" if re.search(r'(?:->|\.)name\b|\bchar\s+name\s*\[', touch_all_txt) else ""
+
+              if name_field:
+                  cmd_expr_tmpl = rf'\1\2{cmd_field}' if cmd_field else 'NULL'
+                  touch_helper = textwrap.dedent(r"""
+                  extern bool SC_IsSuperCombineActiveForTouch( void );
+                  static bool SC_TouchStrEq( const char *a, const char *b )
+                  {
+                  	if ( !a || !b ) return false;
+                  	while ( *a && *b )
+                  	{
+                  		char ca = ( *a >= 'A' && *a <= 'Z' ) ? ( *a + 32 ) : *a;
+                  		char cb = ( *b >= 'A' && *b <= 'Z' ) ? ( *b + 32 ) : *b;
+                  		if ( ca != cb ) return false;
+                  		a++; b++;
+                  	}
+                  	return ( *a == '\0' && *b == '\0' );
+                  }
+                  static bool SC_IsTouchBtnHidden( const char *szName, const char *szCmd, int iFlags )
+                  {
+                  	bool bIsSc = SC_TouchStrEq( szName, "sc_shield" ) || SC_TouchStrEq( szName, "sc_summon_menu" ) || SC_TouchStrEq( szName, "sc_order" )
+                  		|| SC_TouchStrEq( szCmd, "sc_shield" ) || SC_TouchStrEq( szCmd, "sc_summon_menu" ) || SC_TouchStrEq( szCmd, "sc_order" );
+                  	if ( bIsSc )
+                  		return !SC_IsSuperCombineActiveForTouch();
+                  	return ( iFlags & TOUCH_FL_HIDE ) != 0;
+                  }
+                  """)
+                  skip_fn_words = ("write", "save", "show", "hide", "add", "remove", "list", "reset", "default", "init", "shutdown", "load", "parse", "config", "edit")
+                  patched_txt = touch_cpp_txt
+                  hook_count = 0
+                  fn_pat = re.compile(r'([A-Za-z_][\w:<>*&\s]*\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?:const\s*)?\{)')
+                  out_parts = []
+                  last_end = 0
+                  for m_fn in fn_pat.finditer(patched_txt):
+                      if m_fn.start() < last_end:
+                          continue
+                      fn_name = m_fn.group(2)
+                      if fn_name in ("if", "for", "while", "switch", "catch"):
+                          continue
+                      b_s = patched_txt.find("{", m_fn.end() - 1)
+                      depth, i_c = 0, b_s
+                      while i_c < len(patched_txt):
+                          if patched_txt[i_c] == "{": depth += 1
+                          elif patched_txt[i_c] == "}":
+                              depth -= 1
+                              if depth == 0:
+                                  break
+                          i_c += 1
+                      if depth != 0:
+                          continue
+                      fn_body = patched_txt[b_s:i_c + 1]
+                      if "TOUCH_FL_HIDE" in fn_body and not any(w in fn_name.lower() for w in skip_fn_words):
+                          new_body, n1 = re.subn(
+                              r'FBitSet\s*\(\s*(\w+)(->|\.)flags\s*,\s*TOUCH_FL_HIDE\s*\)',
+                              rf'SC_IsTouchBtnHidden( \1\2{name_field}, {cmd_expr_tmpl}, \1\2flags )',
+                              fn_body
+                          )
+                          new_body, n2 = re.subn(
+                              r'(\w+)(->|\.)flags\s*&\s*TOUCH_FL_HIDE\b',
+                              rf'SC_IsTouchBtnHidden( \1\2{name_field}, {cmd_expr_tmpl}, \1\2flags )',
+                              new_body
+                          )
+                          if (n1 + n2) > 0:
+                              out_parts.append(patched_txt[last_end:b_s])
+                              out_parts.append(new_body)
+                              last_end = i_c + 1
+                              hook_count += (n1 + n2)
+                              print(f"7.5/8 touch.cpp hook em {fn_name} ({n1 + n2} checagens)")
+                  if hook_count > 0:
+                      out_parts.append(patched_txt[last_end:])
+                      patched_txt = "".join(out_parts)
+                      if '#include "tier0/memdbgon.h"' in patched_txt:
+                          patched_txt = patched_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + touch_helper, 1)
+                      else:
+                          m_inc_end = list(re.finditer(r'^#include\s+[^\n]+\n', patched_txt, re.M))
+                          ins_pos = m_inc_end[-1].end() if m_inc_end else 0
+                          patched_txt = patched_txt[:ins_pos] + touch_helper + "\n" + patched_txt[ins_pos:]
+                      with open(touch_cpp_path, "w", encoding="utf-8") as f:
+                          f.write(patched_txt)
+                      touch_cpp_hooked = True
+                      print(f"7.5/8 touch.cpp hookado com sucesso ({hook_count} pontos, name={name_field}, cmd={cmd_field}).")
+                  else:
+                      print("7.5/8 AVISO: touch.cpp sem pontos de hook TOUCH_FL_HIDE; usando fallback runtime.")
 
           cm_path = "game/client/hl2/clientmode_hlnormal.cpp"
           with open(cm_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -4086,9 +4146,28 @@ jobs:
               static CSCCampaignModeFrame *g_pSCCampaignFrame = NULL;
               static CSCOverlayPanel *g_pSCOverlay = NULL;
               static bool g_bAllTouchBtnsChecked = false, g_bSCArmMatApplied = false, g_bSCArmOrigSaved = false;
-              static bool g_bModMenuBootResetDone = false, g_bWasInActiveMap = false, g_bIsBgMap = true;
+              static bool g_bModMenuBootResetDone = false, g_bWasInActiveMap = false;
               static float g_flSCLevelReadyTime = 0.0f;
               static int g_iSCCombineBtnsVis = -1;
+
+              static bool SC_IsBackgroundMapNow( void )
+              {
+              	if ( !engine ) return true;
+              	const char *szLvl = engine->GetLevelName();
+              	return ( szLvl && szLvl[0] && Q_stristr( szLvl, "background" ) != NULL );
+              }
+
+              static bool SC_IsInActiveGame( void )
+              {
+              	if ( !engine || !engine->IsConnected() || !engine->IsInGame() ) return false;
+              	if ( SC_IsBackgroundMapNow() ) return false;
+              	return true;
+              }
+
+              bool SC_IsSuperCombineActiveForTouch( void )
+              {
+              	return SC_IsInActiveGame() && SC_GetCvarBool( "mod_super_combine" );
+              }
 
               static void SC_ResetModMenuCvars( bool bWriteConfig )
               {
@@ -4111,6 +4190,7 @@ jobs:
               static ConVar mod_sc_btns_v1( "mod_sc_btns_v1", "0", FCVAR_ARCHIVE, "Criacao unica dos botoes" );
               static ConVar mod_sc_order_btn_v1( "mod_sc_order_btn_v1", "0", FCVAR_ARCHIVE, "Criacao unica do botao de ordem" );
               static ConVar mod_sc_btns_v15( "mod_sc_btns_v15", "0", FCVAR_ARCHIVE, "Migracao V15 sem botao sc_toggle" );
+              static ConVar mod_sc_btns_v16( "mod_sc_btns_v16", "0", FCVAR_ARCHIVE, "Restauracao V16 dos botoes touch" );
 
               static void SC_ApplyCombineArmMaterial( bool bEnable )
               {
@@ -4203,32 +4283,38 @@ jobs:
               		engine->ClientCmd_Unrestricted( "touch_removebutton sc_toggle\n" );
               }
 
+              static void SC_SendTouchShowCmd( const char *szBtn )
+              {
+              	if ( !engine || !cvar || !szBtn ) return;
+              	const char *szShow = cvar->FindCommand( "touch_show" ) ? "touch_show" : ( cvar->FindCommand( "touch_showbutton" ) ? "touch_showbutton" : NULL );
+              	if ( !szShow ) return;
+              	char szCmd[96]; Q_snprintf( szCmd, sizeof(szCmd), "%s %s\n", szShow, szBtn );
+              	engine->ClientCmd_Unrestricted( szCmd );
+              }
+
+              static void SC_SendTouchHideCmd( const char *szBtn )
+              {
+              	if ( !engine || !cvar || !szBtn ) return;
+              	const char *szHide = cvar->FindCommand( "touch_hide" ) ? "touch_hide" : ( cvar->FindCommand( "touch_hidebutton" ) ? "touch_hidebutton" : NULL );
+              	if ( !szHide ) return;
+              	char szCmd[96]; Q_snprintf( szCmd, sizeof(szCmd), "%s %s\n", szHide, szBtn );
+              	engine->ClientCmd_Unrestricted( szCmd );
+              }
+
               static void SC_SyncCombineTouchButtons( bool bShowCombine )
               {
               	int iWant = bShowCombine ? 1 : 0;
               	if ( g_iSCCombineBtnsVis == iWant ) return;
               	g_iSCCombineBtnsVis = iWant;
 
-              	const char *szHide = "__TOUCH_HIDE_CMD__";
-              	const char *szShow = "__TOUCH_SHOW_CMD__";
-              	if ( szHide[0] && szShow[0] )
+              	// Se touch.cpp foi hookado diretamente, a visibilidade e o toque ja sao controlados em tempo real sem tocar no touch.cfg
+              	if ( __TOUCH_CPP_HOOKED__ ) return;
+
+              	static const char *s_szScBtns[3] = { "sc_shield", "sc_summon_menu", "sc_order" };
+              	for ( int b = 0; b < 3; b++ )
               	{
-              		const char *szCmd = bShowCombine ? szShow : szHide;
-              		char szBuf[256];
-              		Q_snprintf( szBuf, sizeof(szBuf), "%s sc_shield\n%s sc_summon_menu\n%s sc_order\n", szCmd, szCmd, szCmd );
-              		engine->ClientCmd_Unrestricted( szBuf );
-              	}
-              	else
-              	{
-              		static const char *s_szScBtns[3] = { "sc_shield", "sc_summon_menu", "sc_order" };
-              		for ( int b = 0; b < 3; b++ )
-              			for ( int i = 0; i < 6; i++ ) { char szRem[96]; Q_snprintf( szRem, sizeof(szRem), "touch_removebutton %s\n", s_szScBtns[b] ); engine->ClientCmd_Unrestricted( szRem ); }
-              		if ( bShowCombine )
-              		{
-              			engine->ClientCmd_Unrestricted( "touch_addbutton sc_shield \"__TEX_SHIELD__\" \"sc_shield\" 0.65 0.015 0.71 0.125 0 235 215 240\n" );
-              			engine->ClientCmd_Unrestricted( "touch_addbutton sc_summon_menu \"__TEX_SUMMON__\" \"sc_summon_menu\" 0.33 0.015 0.39 0.125 130 140 255 240\n" );
-              			engine->ClientCmd_Unrestricted( "touch_addbutton sc_order \"__TEX_ORDER__\" \"sc_order\" 0.26 0.015 0.32 0.125 0 225 255 240\n" );
-              		}
+              		if ( bShowCombine ) SC_SendTouchShowCmd( s_szScBtns[b] );
+              		else SC_SendTouchHideCmd( s_szScBtns[b] );
               	}
               }
 
@@ -4241,10 +4327,14 @@ jobs:
               	engine->ClientCmd_Unrestricted( "touch_addbutton sc_shield \"__TEX_SHIELD__\" \"sc_shield\" 0.65 0.015 0.71 0.125 0 235 215 240\n" );
               	engine->ClientCmd_Unrestricted( "touch_addbutton sc_summon_menu \"__TEX_SUMMON__\" \"sc_summon_menu\" 0.33 0.015 0.39 0.125 130 140 255 240\n" );
               	engine->ClientCmd_Unrestricted( "touch_addbutton sc_order \"__TEX_ORDER__\" \"sc_order\" 0.26 0.015 0.32 0.125 0 225 255 240\n" );
-              	mod_sc_btns_v1.SetValue( 1 ); mod_sc_order_btn_v1.SetValue( 1 ); mod_sc_btns_v15.SetValue( 1 );
+              	SC_SendTouchShowCmd( "mod_menu" );
+              	SC_SendTouchShowCmd( "sc_shield" );
+              	SC_SendTouchShowCmd( "sc_summon_menu" );
+              	SC_SendTouchShowCmd( "sc_order" );
+              	mod_sc_btns_v1.SetValue( 1 ); mod_sc_order_btn_v1.SetValue( 1 ); mod_sc_btns_v15.SetValue( 1 ); mod_sc_btns_v16.SetValue( 1 );
               	SC_SaveTouchConfig();
               	g_iSCCombineBtnsVis = -1;
-              	SC_SyncCombineTouchButtons( SC_GetCvarBool( "mod_super_combine" ) );
+              	SC_SyncCombineTouchButtons( SC_IsSuperCombineActiveForTouch() );
               }
 
               static void SC_EnsureAllTouchButtons( void )
@@ -4253,7 +4343,7 @@ jobs:
               	g_bAllTouchBtnsChecked = true;
               	if ( !mod_sc_btns_v1.GetBool() ) { SC_ResetAndCreateAllButtons(); return; }
               	bool bAny = false;
-              	if ( !mod_sc_btns_v15.GetBool() || SC_ButtonExistsInTouchCfg( "sc_toggle" ) )
+              	if ( !mod_sc_btns_v15.GetBool() || !mod_sc_btns_v16.GetBool() || SC_ButtonExistsInTouchCfg( "sc_toggle" ) )
               	{
               		SC_RemoveLegacyToggleButton();
               		mod_sc_btns_v15.SetValue( 1 );
@@ -4266,6 +4356,16 @@ jobs:
               	{
               		if ( !SC_ButtonExistsInTouchCfg( "sc_order" ) ) { engine->ClientCmd_Unrestricted( "touch_addbutton sc_order \"__TEX_ORDER__\" \"sc_order\" 0.26 0.015 0.32 0.125 0 225 255 240\n" ); bAny = true; }
               		mod_sc_order_btn_v1.SetValue( 1 );
+              	}
+              	if ( !mod_sc_btns_v16.GetBool() )
+              	{
+              		// Limpa qualquer flag TOUCH_FL_HIDE residual da V15 antes de salvar o touch.cfg
+              		SC_SendTouchShowCmd( "mod_menu" );
+              		SC_SendTouchShowCmd( "sc_shield" );
+              		SC_SendTouchShowCmd( "sc_summon_menu" );
+              		SC_SendTouchShowCmd( "sc_order" );
+              		mod_sc_btns_v16.SetValue( 1 );
+              		bAny = true;
               	}
               	if ( bAny ) SC_SaveTouchConfig();
               }
@@ -4295,19 +4395,18 @@ jobs:
               		g_flSCLevelReadyTime = gpGlobals->curtime + 0.45f;
               		g_flSCCampaignAskBlockUntil = 0.0f;
               		if ( !g_pSCOverlay ) g_pSCOverlay = new CSCOverlayPanel( enginevgui->GetPanel( PANEL_CLIENTDLL ) );
-              		const char *szLvl = engine ? engine->GetLevelName() : NULL;
-              		g_bIsBgMap = ( !szLvl || !szLvl[0] || Q_stristr( szLvl, "background" ) != NULL );
+              		bool bIsBg = SC_IsBackgroundMapNow();
               		if ( !g_bModMenuBootResetDone )
               		{
               			g_bModMenuBootResetDone = true;
               			SC_ResetModMenuCvars( true );
               		}
-              		else if ( g_bIsBgMap && g_bWasInActiveMap )
+              		else if ( bIsBg && g_bWasInActiveMap )
               		{
               			SC_ResetModMenuCvars( false );
               		}
-              		g_bWasInActiveMap = !g_bIsBgMap;
-              		if ( g_bIsBgMap ) SC_SyncCombineTouchButtons( false );
+              		g_bWasInActiveMap = !bIsBg;
+              		if ( bIsBg ) SC_SyncCombineTouchButtons( false );
               	}
               	virtual void LevelShutdownPreEntity( void )
               	{
@@ -4327,7 +4426,7 @@ jobs:
               			SC_SyncCombineTouchButtons( false );
               		}
 
-              		bool bInPlay = ( !g_bIsBgMap && engine && engine->IsConnected() && engine->IsInGame() );
+              		bool bInPlay = SC_IsInActiveGame();
               		int iCampMode = SC_GetCvarInt( "mod_sc_campaign_mode" );
 
               		if ( bInPlay && iCampMode == 0 && gpGlobals->curtime >= g_flSCLevelReadyTime && gpGlobals->curtime >= g_flSCCampaignAskBlockUntil )
@@ -4375,8 +4474,7 @@ jobs:
               """)
               client_all_code = (
                   client_all_code
-                  .replace("__TOUCH_HIDE_CMD__", touch_hide_cmd)
-                  .replace("__TOUCH_SHOW_CMD__", touch_show_cmd)
+                  .replace("__TOUCH_CPP_HOOKED__", "1" if touch_cpp_hooked else "0")
                   .replace("__TEX_MOD_MENU__", tex_mod_menu)
                   .replace("__TEX_SHIELD__", tex_shield)
                   .replace("__TEX_SUMMON__", tex_summon)
