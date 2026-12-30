@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V13 (Bracos 3D Elite Viewmodels)
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V14 (Strider/Gunship Dinamicos + Belly Cannon)
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -825,7 +825,7 @@ jobs:
           if "ambient/energy/powerdown2.wav" not in hl2p_txt:
               hl2p_txt = re.sub(
                   r'(void\s+CHL2_Player::Precache\s*\([^)]*\)\s*\{)',
-                  r'\1\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n\tenginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );\n\tenginesound->PrecacheSound( "ambient/energy/zap7.wav", true );\n\tenginesound->PrecacheSound( "items/suitchargeok1.wav", true );\n\tSC_PrecacheAllEliteViewModels();\n',
+                  r'\1\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "effects/blueblacklargebeam.vmt" );\n\tPrecacheModel( "effects/strider_muzzle.vmt" );\n\tPrecacheModel( "effects/strider_pinch_dudv.vmt" );\n\tPrecacheModel( "effects/strider_bulge_dudv.vmt" );\n\tPrecacheModel( "sprites/strider_blackball.vmt" );\n\tPrecacheModel( "sprites/steam1.vmt" );\n\tPrecacheModel( "sprites/physbeam.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n\tenginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );\n\tenginesound->PrecacheSound( "ambient/energy/zap7.wav", true );\n\tenginesound->PrecacheSound( "items/suitchargeok1.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/charging.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/fire.wav", true );\n\tSC_PrecacheAllEliteViewModels();\n',
                   hl2p_txt, count=1
               )
           with open(hl2p_path, "w", encoding="utf-8") as f:
@@ -884,7 +884,7 @@ jobs:
               dissolve_inc = os.path.basename(dp)
               break
 
-          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', '#include "engine/IEngineSound.h"', '#include "igamesystem.h"', '#include "baseviewmodel_shared.h"', '#include "filesystem.h"', f'#include "{sprite_inc}"']
+          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', '#include "engine/IEngineSound.h"', '#include "igamesystem.h"', '#include "baseviewmodel_shared.h"', '#include "filesystem.h"', '#include "shake.h"', '#include "takedamageinfo.h"', f'#include "{sprite_inc}"']
           if dissolve_inc:
               pl_needed_inc.append(f'#include "{dissolve_inc}"')
           missing_pl_inc = [inc for inc in pl_needed_inc if inc not in pl_txt]
@@ -974,14 +974,29 @@ jobs:
 
           dissolve_call = 'CEntityDissolve::Create( pEnt, "", gpGlobals->curtime, ENTITY_DISSOLVE_NORMAL );' if dissolve_inc else ''
           blocks_los_call = 'SetBlocksLOS( false );' if has_blocks_los else ''
+          sc_concussive_decl = (
+              "#define SC_HAS_NATIVE_CONCUSSIVE_BLAST 1\n"
+              "extern void CreateConcussiveBlast( const Vector &origin, const Vector &surfaceNormal, CBaseEntity *pOwner, float magnitude );"
+              if has_native_concussive
+              else "#define SC_HAS_NATIVE_CONCUSSIVE_BLAST 0"
+          )
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE V13 SERVER: BRACOS 3D ELITE + PERSISTENCIA INVOCACOES + IA COMBATE + ESCUDO
+          // SUPER COMBINE V14 SERVER: STRIDER/GUNSHIP DINAMICOS + BELLY CANNON + BRACOS 3D ELITE
           // =========================================================================
+          __SC_CONCUSSIVE_DECL__
+
           #define SC_MAX_SUMMON_ENTS   32
           #define SC_MAX_ATTACKERS     32
           #define SC_MAX_SUMMON_SLOTS  2
+          #define SC_NUM_GS_TRACKS     6
+          #define SC_NUM_ST_TRACKS     4
+
+          #define GS_BELLY_IDLE        0
+          #define GS_BELLY_ADVANCING   1
+          #define GS_BELLY_CHARGING    2
+          #define GS_BELLY_CHARGE_TIME 1.65f
 
           struct CSCNpcMoveHelper : public CAI_BaseNPC
           {
@@ -1001,24 +1016,55 @@ jobs:
           	float   flNextMoveTime;
           	float   flStuckTime;
           	float   flNextYieldTime;
+          	int     iTrackIdx;
           };
 
-          static SCSummonEntry_t g_SCSummons[SC_MAX_SUMMON_ENTS];
-          static EHANDLE         g_SCGunshipTracks[4];
-          static Vector          g_vecSCGunshipCenter = vec3_origin;
-          static EHANDLE         g_SCPlayerAttackers[SC_MAX_ATTACKERS];
-          static EHANDLE         g_hSCPhysicalShield = NULL;
-          static int             g_iSCSummonSlotsUsed = 0;
-          static float           g_flSCNextAiUpdate = 0.0f;
-          static float           g_flSCNextFollowUpdate = 0.0f;
-          static float           g_flSCNextYieldUpdate = 0.0f;
-          static float           g_flSCNextManhackUpdate = 0.0f;
-          static float           g_flSCNextPhysBlock = 0.0f;
-          static float           g_flSCNextPushSound = 0.0f;
-          static bool            g_bSCWasActive = false;
-          static bool            g_bSCAllowSummonDissolve = false;
-          static bool            g_bSCNeedSummonRescan = true;
-          static float           g_flSCLastServerTime = -1.0f;
+          struct SCGunshipBelly_t
+          {
+          	int     iState;
+          	EHANDLE hTarget;
+          	Vector  vecAimPos;
+          	float   flStateStart;
+          	float   flCooldownEnd;
+          	float   flNextSteerTime;
+          	EHANDLE hPinch;
+          	EHANDLE hBlack;
+          	EHANDLE hHalo;
+          	EHANDLE hMuzzle;
+          	EHANDLE hGuideBeam;
+          	bool    bBlueStarted;
+          };
+
+          static const char *s_szSCGsTrackNames[SC_NUM_GS_TRACKS] = {
+          	"sc_gs_pt_0", "sc_gs_pt_1", "sc_gs_pt_2", "sc_gs_pt_3", "sc_gs_pt_4", "sc_gs_pt_5"
+          };
+          static const char *s_szSCStTrackNames[SC_NUM_ST_TRACKS] = {
+          	"sc_st_pt_0", "sc_st_pt_1", "sc_st_pt_2", "sc_st_pt_3"
+          };
+
+          static SCSummonEntry_t  g_SCSummons[SC_MAX_SUMMON_ENTS];
+          static SCGunshipBelly_t g_SCBelly[SC_MAX_SUMMON_ENTS];
+          static EHANDLE          g_SCGunshipTracks[SC_NUM_GS_TRACKS];
+          static EHANDLE          g_hSCGunshipDiveTrack = NULL;
+          static Vector           g_vecSCGunshipCenter = vec3_origin;
+          static float            g_flSCGunshipOrbitYaw = 0.0f;
+          static EHANDLE          g_SCStriderTracks[SC_NUM_ST_TRACKS];
+          static Vector           g_vecSCStriderCenter = vec3_origin;
+          static float            g_flSCStriderPatrolYaw = 0.0f;
+          static EHANDLE          g_SCPlayerAttackers[SC_MAX_ATTACKERS];
+          static EHANDLE          g_hSCPhysicalShield = NULL;
+          static int              g_iSCSummonSlotsUsed = 0;
+          static float            g_flSCNextAiUpdate = 0.0f;
+          static float            g_flSCNextFollowUpdate = 0.0f;
+          static float            g_flSCNextYieldUpdate = 0.0f;
+          static float            g_flSCNextManhackUpdate = 0.0f;
+          static float            g_flSCNextBellyScan = 0.0f;
+          static float            g_flSCNextPhysBlock = 0.0f;
+          static float            g_flSCNextPushSound = 0.0f;
+          static bool             g_bSCWasActive = false;
+          static bool             g_bSCAllowSummonDissolve = false;
+          static bool             g_bSCNeedSummonRescan = true;
+          static float            g_flSCLastServerTime = -1.0f;
 
           static float           g_flSCShieldEnergy = 100.0f;
           static bool            g_bSCShieldDepleted = false;
@@ -1054,12 +1100,38 @@ jobs:
           	return SC_IsInSummonArray( pEnt ) || ( SC_GetSummonTypeByName( pEnt ) > 0 );
           }
 
+          static void SC_SendEntityInputStr( CBaseEntity *pEnt, CBasePlayer *pPlayer, const char *szInput, const char *szVal )
+          {
+          	if ( !pEnt ) return;
+          	variant_t v;
+          	if ( szVal && szVal[0] ) v.SetString( MAKE_STRING( szVal ) );
+          	pEnt->AcceptInput( szInput, pPlayer ? (CBaseEntity*)pPlayer : pEnt, pEnt, v, 0 );
+          }
+
+          static void SC_StopBellyEffects( int idx, bool bResetCooldown = false )
+          {
+          	if ( idx < 0 || idx >= SC_MAX_SUMMON_ENTS ) return;
+          	SCGunshipBelly_t &b = g_SCBelly[idx];
+          	EHANDLE *hs[5] = { &b.hPinch, &b.hBlack, &b.hHalo, &b.hMuzzle, &b.hGuideBeam };
+          	for ( int k = 0; k < 5; k++ )
+          	{
+          		if ( hs[k]->Get() ) { UTIL_Remove( hs[k]->Get() ); *(hs[k]) = NULL; }
+          	}
+          	b.iState = GS_BELLY_IDLE;
+          	b.hTarget = NULL;
+          	b.bBlueStarted = false;
+          	b.flStateStart = 0.0f;
+          	b.flNextSteerTime = 0.0f;
+          	if ( bResetCooldown ) b.flCooldownEnd = 0.0f;
+          }
+
           static void SC_ResetSummonTimers( void )
           {
           	g_flSCNextAiUpdate = 0.0f;
           	g_flSCNextFollowUpdate = 0.0f;
           	g_flSCNextYieldUpdate = 0.0f;
           	g_flSCNextManhackUpdate = 0.0f;
+          	g_flSCNextBellyScan = 0.0f;
           	g_flSCNextPhysBlock = 0.0f;
           	g_flSCNextPushSound = 0.0f;
           	g_flSCLastOrderTime = -10.0f;
@@ -1069,6 +1141,8 @@ jobs:
           		g_SCSummons[i].flNextMoveTime = 0.0f;
           		g_SCSummons[i].flStuckTime = 0.0f;
           		g_SCSummons[i].flNextYieldTime = 0.0f;
+          		g_SCBelly[i].flCooldownEnd = 0.0f;
+          		g_SCBelly[i].flNextSteerTime = 0.0f;
           	}
           }
 
@@ -1083,8 +1157,23 @@ jobs:
           		g_SCSummons[i].flNextMoveTime = 0.0f;
           		g_SCSummons[i].flStuckTime = 0.0f;
           		g_SCSummons[i].flNextYieldTime = 0.0f;
+          		g_SCSummons[i].iTrackIdx = 0;
+          		g_SCBelly[i].iState = GS_BELLY_IDLE;
+          		g_SCBelly[i].hTarget = NULL;
+          		g_SCBelly[i].vecAimPos = vec3_origin;
+          		g_SCBelly[i].flStateStart = 0.0f;
+          		g_SCBelly[i].flCooldownEnd = 0.0f;
+          		g_SCBelly[i].flNextSteerTime = 0.0f;
+          		g_SCBelly[i].hPinch = NULL;
+          		g_SCBelly[i].hBlack = NULL;
+          		g_SCBelly[i].hHalo = NULL;
+          		g_SCBelly[i].hMuzzle = NULL;
+          		g_SCBelly[i].hGuideBeam = NULL;
+          		g_SCBelly[i].bBlueStarted = false;
           	}
-          	for ( int i = 0; i < 4; i++ ) g_SCGunshipTracks[i] = NULL;
+          	for ( int i = 0; i < SC_NUM_GS_TRACKS; i++ ) g_SCGunshipTracks[i] = NULL;
+          	g_hSCGunshipDiveTrack = NULL;
+          	for ( int i = 0; i < SC_NUM_ST_TRACKS; i++ ) g_SCStriderTracks[i] = NULL;
           	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ ) g_SCPlayerAttackers[i] = NULL;
           	g_hSCPhysicalShield = NULL;
           	g_iSCSummonSlotsUsed = 0;
@@ -1287,16 +1376,29 @@ jobs:
 
           bool SC_ShouldBlockSummonDamage( CBaseEntity *pVictim, const CTakeDamageInfo &info )
           {
-          	if ( g_bSCAllowSummonDissolve || !SC_IsSummonEntity( pVictim ) ) return false;
+          	if ( g_bSCAllowSummonDissolve || !pVictim ) return false;
           	CBaseEntity *pAttacker = info.GetAttacker(), *pInf = info.GetInflictor();
+          	CBaseEntity *pInfOwner = pInf ? pInf->GetOwnerEntity() : NULL;
+          	bool bFromSummon = SC_IsSummonEntity( pAttacker ) || SC_IsSummonEntity( pInf ) || SC_IsSummonEntity( pInfOwner );
+
+          	if ( bFromSummon )
+          	{
+          		if ( pVictim->IsPlayer() ) return true;
+          		if ( pVictim->MyNPCPointer() && !SC_IsSummonEntity( pVictim ) )
+          		{
+          			CBasePlayer *pPl = UTIL_PlayerByIndex( 1 );
+          			if ( pPl && pVictim->MyNPCPointer()->IRelationType( pPl ) == D_LI ) return true;
+          		}
+          	}
+
+          	if ( !SC_IsSummonEntity( pVictim ) ) return false;
           	if ( pAttacker && pAttacker->IsPlayer() ) return true;
           	if ( pInf )
           	{
           		if ( pInf->IsPlayer() ) return true;
-          		CBaseEntity *pO = pInf->GetOwnerEntity();
-          		if ( pO && ( pO->IsPlayer() || SC_IsSummonEntity( pO ) ) ) return true;
+          		if ( pInfOwner && ( pInfOwner->IsPlayer() || SC_IsSummonEntity( pInfOwner ) ) ) return true;
           	}
-          	if ( SC_IsSummonEntity( pAttacker ) || SC_IsSummonEntity( pInf ) ) return true;
+          	if ( bFromSummon ) return true;
           	if ( pAttacker && pAttacker->MyNPCPointer() )
           	{
           		CBasePlayer *pPl = UTIL_PlayerByIndex( 1 );
@@ -1339,32 +1441,555 @@ jobs:
 
           static void SC_RemoveGunshipTracks( void )
           {
-          	for ( int i = 0; i < 4; i++ ) if ( g_SCGunshipTracks[i].Get() ) { UTIL_Remove( g_SCGunshipTracks[i].Get() ); g_SCGunshipTracks[i] = NULL; }
+          	for ( int i = 0; i < SC_NUM_GS_TRACKS; i++ ) if ( g_SCGunshipTracks[i].Get() ) { UTIL_Remove( g_SCGunshipTracks[i].Get() ); g_SCGunshipTracks[i] = NULL; }
+          	if ( g_hSCGunshipDiveTrack.Get() ) { UTIL_Remove( g_hSCGunshipDiveTrack.Get() ); g_hSCGunshipDiveTrack = NULL; }
+          }
+
+          static void SC_RemoveStriderTracks( void )
+          {
+          	for ( int i = 0; i < SC_NUM_ST_TRACKS; i++ ) if ( g_SCStriderTracks[i].Get() ) { UTIL_Remove( g_SCStriderTracks[i].Get() ); g_SCStriderTracks[i] = NULL; }
+          }
+
+          static Vector SC_FindClearAirPoint( CBaseEntity *pIgnore, const Vector &vecCenter, float flYawRad, float flRadius, float flDesiredZ )
+          {
+          	trace_t trUp;
+          	UTIL_TraceLine( vecCenter + Vector( 0, 0, 48.0f ), vecCenter + Vector( 0, 0, flDesiredZ + 64.0f ), MASK_SOLID_BRUSHONLY, pIgnore, COLLISION_GROUP_NONE, &trUp );
+          	float flCeilZ = ( trUp.fraction < 1.0f ) ? ( trUp.endpos.z - 68.0f ) : ( vecCenter.z + flDesiredZ );
+          	float flStartZ = clamp( flCeilZ, vecCenter.z + 96.0f, vecCenter.z + flDesiredZ );
+
+          	Vector vecOrigin( vecCenter.x, vecCenter.y, flStartZ );
+          	Vector vecDir( cosf( flYawRad ), sinf( flYawRad ), 0.0f );
+          	Vector vecEnd = vecOrigin + ( vecDir * flRadius );
+
+          	trace_t trH;
+          	UTIL_TraceLine( vecOrigin, vecEnd, MASK_SOLID_BRUSHONLY, pIgnore, COLLISION_GROUP_NONE, &trH );
+          	Vector vecPos = ( trH.fraction < 1.0f ) ? ( trH.endpos + trH.plane.normal * 96.0f ) : vecEnd;
+
+          	trace_t trDown, trSky;
+          	UTIL_TraceLine( vecPos, vecPos - Vector( 0, 0, 512.0f ), MASK_SOLID_BRUSHONLY, pIgnore, COLLISION_GROUP_NONE, &trDown );
+          	UTIL_TraceLine( vecPos, vecPos + Vector( 0, 0, 140.0f ), MASK_SOLID_BRUSHONLY, pIgnore, COLLISION_GROUP_NONE, &trSky );
+          	float flFloorZ = ( trDown.fraction < 1.0f ) ? trDown.endpos.z : vecCenter.z;
+          	float flMinZ = flFloorZ + 120.0f;
+          	float flTopZ = ( trSky.fraction < 1.0f ) ? ( trSky.endpos.z - 68.0f ) : ( flFloorZ + flDesiredZ );
+          	if ( flTopZ < flMinZ ) flTopZ = flMinZ;
+          	vecPos.z = clamp( flFloorZ + flDesiredZ, flMinZ, flTopZ );
+          	return vecPos;
           }
 
           static void SC_UpdateGunshipTracksAt( CBasePlayer *pPlayer, const Vector &vecCenter )
           {
-          	const float offsets[4][2] = { { 320.0f, 0.0f }, { 0.0f, 320.0f }, { -320.0f, 0.0f }, { 0.0f, -320.0f } };
-          	for ( int i = 0; i < 4; i++ )
+          	const float flBaseStep = 6.2831853f / (float)SC_NUM_GS_TRACKS;
+          	for ( int i = 0; i < SC_NUM_GS_TRACKS; i++ )
           	{
           		CBaseEntity *pT = g_SCGunshipTracks[i].Get();
           		if ( !pT ) continue;
-          		trace_t tr; UTIL_TraceLine( vecCenter + Vector( 0, 0, 72.0f ), vecCenter + Vector( offsets[i][0], offsets[i][1], 280.0f ), MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &tr );
-          		pT->SetAbsOrigin( tr.endpos + ( tr.fraction < 1.0f ? tr.plane.normal * 48.0f : vec3_origin ) );
+          		float flYaw = g_flSCGunshipOrbitYaw + ( flBaseStep * (float)i );
+          		float flRadius = ( i % 2 == 0 ) ? 540.0f : 440.0f;
+          		float flAlt = ( i % 2 == 0 ) ? 320.0f : 250.0f;
+          		pT->SetAbsOrigin( SC_FindClearAirPoint( pPlayer, vecCenter, flYaw, flRadius, flAlt ) );
           	}
           	g_vecSCGunshipCenter = vecCenter;
           }
 
-          static void SC_CreateGunshipTracks( CBasePlayer *pPlayer )
+          static void SC_EnsureGunshipTracks( CBasePlayer *pPlayer )
           {
+          	bool bAllValid = ( g_hSCGunshipDiveTrack.Get() != NULL );
+          	if ( bAllValid )
+          	{
+          		for ( int i = 0; i < SC_NUM_GS_TRACKS; i++ )
+          			if ( !g_SCGunshipTracks[i].Get() ) { bAllValid = false; break; }
+          	}
+          	if ( bAllValid ) return;
+
           	SC_RemoveGunshipTracks();
-          	static const char *s_szNames[4] = { "sc_gs_pt_0", "sc_gs_pt_1", "sc_gs_pt_2", "sc_gs_pt_3" };
-          	for ( int i = 0; i < 4; i++ )
+          	Vector vecInit = pPlayer ? ( pPlayer->GetAbsOrigin() + Vector( 0, 0, 260.0f ) ) : vec3_origin;
+
+          	// Pass 1: spawn todos os path_tracks antes de Activate para linkar o loop completo
+          	for ( int i = 0; i < SC_NUM_GS_TRACKS; i++ )
           	{
           		CBaseEntity *pT = CreateEntityByName( "path_track" );
-          		if ( pT ) { pT->KeyValue( "targetname", s_szNames[i] ); pT->KeyValue( "target", s_szNames[( i + 1 ) % 4] ); pT->SetAbsOrigin( pPlayer->GetAbsOrigin() + Vector( 0, 0, 220.0f ) ); DispatchSpawn( pT ); pT->Activate(); g_SCGunshipTracks[i] = pT; }
+          		if ( pT )
+          		{
+          			pT->KeyValue( "targetname", s_szSCGsTrackNames[i] );
+          			pT->KeyValue( "target", s_szSCGsTrackNames[( i + 1 ) % SC_NUM_GS_TRACKS] );
+          			pT->KeyValue( "speed", "680" );
+          			pT->SetAbsOrigin( vecInit );
+          			DispatchSpawn( pT );
+          			g_SCGunshipTracks[i] = pT;
+          		}
           	}
-          	SC_UpdateGunshipTracksAt( pPlayer, g_bSCHasOrder ? g_vecSCOrderPos : pPlayer->GetAbsOrigin() );
+          	CBaseEntity *pDive = CreateEntityByName( "path_track" );
+          	if ( pDive )
+          	{
+          		pDive->KeyValue( "targetname", "sc_gs_pt_dive" );
+          		pDive->KeyValue( "target", s_szSCGsTrackNames[0] );
+          		pDive->KeyValue( "speed", "760" );
+          		pDive->SetAbsOrigin( vecInit );
+          		DispatchSpawn( pDive );
+          		g_hSCGunshipDiveTrack = pDive;
+          	}
+
+          	// Pass 2: agora todos existem em gEntList -> Activate liga m_pnext corretamente
+          	for ( int i = 0; i < SC_NUM_GS_TRACKS; i++ )
+          		if ( g_SCGunshipTracks[i].Get() ) g_SCGunshipTracks[i].Get()->Activate();
+          	if ( g_hSCGunshipDiveTrack.Get() ) g_hSCGunshipDiveTrack.Get()->Activate();
+
+          	if ( pPlayer )
+          		SC_UpdateGunshipTracksAt( pPlayer, g_bSCHasOrder ? g_vecSCOrderPos : pPlayer->GetAbsOrigin() );
+          }
+
+          static Vector SC_FindClearStriderPoint( CBaseEntity *pIgnore, const Vector &vecCenter, float flYawRad, float flRadius )
+          {
+          	Vector vecStart = vecCenter + Vector( 0, 0, 128.0f );
+          	Vector vecDir( cosf( flYawRad ), sinf( flYawRad ), 0.0f );
+          	trace_t trH;
+          	UTIL_TraceLine( vecStart, vecStart + ( vecDir * flRadius ), MASK_NPCSOLID_BRUSHONLY, pIgnore, COLLISION_GROUP_NONE, &trH );
+          	Vector vecSpot = ( trH.fraction < 1.0f ) ? ( trH.endpos + trH.plane.normal * 78.0f ) : trH.endpos;
+
+          	trace_t trD;
+          	UTIL_TraceLine( vecSpot + Vector( 0, 0, 64.0f ), vecSpot - Vector( 0, 0, 384.0f ), MASK_NPCSOLID_BRUSHONLY, pIgnore, COLLISION_GROUP_NONE, &trD );
+          	Vector vecFloor = ( trD.fraction < 1.0f ) ? trD.endpos : vecCenter;
+
+          	trace_t trC;
+          	UTIL_TraceLine( vecFloor + Vector( 0, 0, 24.0f ), vecFloor + Vector( 0, 0, 340.0f ), MASK_SOLID_BRUSHONLY, pIgnore, COLLISION_GROUP_NONE, &trC );
+          	float flMinZ = vecFloor.z + 115.0f;
+          	float flMaxZ = ( trC.fraction < 1.0f ) ? ( trC.endpos.z - 54.0f ) : ( vecFloor.z + 280.0f );
+          	if ( flMaxZ < flMinZ ) flMaxZ = flMinZ;
+          	float flFinalZ = clamp( vecFloor.z + 275.0f, flMinZ, flMaxZ );
+          	return Vector( vecFloor.x, vecFloor.y, flFinalZ );
+          }
+
+          static void SC_UpdateStriderTracksAt( CBasePlayer *pPlayer, const Vector &vecCenter )
+          {
+          	const float flBaseStep = 6.2831853f / (float)SC_NUM_ST_TRACKS;
+          	for ( int i = 0; i < SC_NUM_ST_TRACKS; i++ )
+          	{
+          		CBaseEntity *pT = g_SCStriderTracks[i].Get();
+          		if ( !pT ) continue;
+          		float flYaw = g_flSCStriderPatrolYaw + ( flBaseStep * (float)i );
+          		float flRad = ( i % 2 == 0 ) ? 320.0f : 230.0f;
+          		pT->SetAbsOrigin( SC_FindClearStriderPoint( pPlayer, vecCenter, flYaw, flRad ) );
+          	}
+          	g_vecSCStriderCenter = vecCenter;
+          }
+
+          static void SC_EnsureStriderTracks( CBasePlayer *pPlayer )
+          {
+          	bool bAllValid = true;
+          	for ( int i = 0; i < SC_NUM_ST_TRACKS; i++ )
+          		if ( !g_SCStriderTracks[i].Get() ) { bAllValid = false; break; }
+          	if ( bAllValid ) return;
+
+          	SC_RemoveStriderTracks();
+          	Vector vecInit = pPlayer ? ( pPlayer->GetAbsOrigin() + Vector( 0, 0, 260.0f ) ) : vec3_origin;
+
+          	for ( int i = 0; i < SC_NUM_ST_TRACKS; i++ )
+          	{
+          		CBaseEntity *pT = CreateEntityByName( "path_track" );
+          		if ( pT )
+          		{
+          			pT->KeyValue( "targetname", s_szSCStTrackNames[i] );
+          			pT->KeyValue( "target", s_szSCStTrackNames[( i + 1 ) % SC_NUM_ST_TRACKS] );
+          			pT->SetAbsOrigin( vecInit );
+          			DispatchSpawn( pT );
+          			g_SCStriderTracks[i] = pT;
+          		}
+          	}
+          	for ( int i = 0; i < SC_NUM_ST_TRACKS; i++ )
+          		if ( g_SCStriderTracks[i].Get() ) g_SCStriderTracks[i].Get()->Activate();
+
+          	if ( pPlayer )
+          		SC_UpdateStriderTracksAt( pPlayer, g_bSCHasOrder ? g_vecSCOrderPos : pPlayer->GetAbsOrigin() );
+          }
+
+          static Vector SC_GetGunshipBellyPos( CBaseEntity *pGunship )
+          {
+          	if ( !pGunship ) return vec3_origin;
+          	CBaseAnimating *pAnim = pGunship->GetBaseAnimating();
+          	if ( pAnim )
+          	{
+          		int iAtt = pAnim->LookupAttachment( "BellyGun" );
+          		if ( iAtt > 0 )
+          		{
+          			Vector vecPos; QAngle angPos;
+          			if ( pAnim->GetAttachment( iAtt, vecPos, angPos ) )
+          				return vecPos;
+          		}
+          	}
+          	return pGunship->GetAbsOrigin() - Vector( 0, 0, 42.0f );
+          }
+
+          static bool SC_IsHostileToPlayer( CBasePlayer *pPlayer, CBaseEntity *pEnt )
+          {
+          	if ( !pPlayer || !pEnt || !pEnt->IsAlive() || SC_IsSummonEntity( pEnt ) ) return false;
+          	CAI_BaseNPC *pNpc = pEnt->MyNPCPointer();
+          	if ( !pNpc ) return false;
+          	CBaseEntity *pOrderTarget = g_hSCOrderTarget.Get();
+          	return ( pNpc->IRelationType( pPlayer ) == D_HT ) || ( pNpc->GetEnemy() == pPlayer ) || SC_IsRecordedAttacker( pNpc ) || ( pEnt == pOrderTarget );
+          }
+
+          static Vector SC_ComputeGunshipHoverPos( CBaseEntity *pIgnore, CBaseEntity *pTarget )
+          {
+          	Vector vecBase = pTarget->WorldSpaceCenter();
+          	trace_t trUp;
+          	UTIL_TraceLine( vecBase + Vector( 0, 0, 24.0f ), vecBase + Vector( 0, 0, 320.0f ), MASK_SOLID_BRUSHONLY, pIgnore, COLLISION_GROUP_NONE, &trUp );
+          	float flMinZ = vecBase.z + 115.0f;
+          	float flCeilZ = ( trUp.fraction < 1.0f ) ? ( trUp.endpos.z - 64.0f ) : ( vecBase.z + 255.0f );
+          	if ( flCeilZ < flMinZ ) flCeilZ = flMinZ;
+          	float flZ = clamp( vecBase.z + 245.0f, flMinZ, flCeilZ );
+          	return Vector( vecBase.x, vecBase.y, flZ );
+          }
+
+          static void SC_FireGunshipBellyCannon( CBaseEntity *pGunship, CBasePlayer *pPlayer, int idx )
+          {
+          	SCGunshipBelly_t &b = g_SCBelly[idx];
+          	Vector vecBelly = SC_GetGunshipBellyPos( pGunship );
+          	Vector vecTargetPos = b.vecAimPos;
+
+          	CBaseEntity *pTarget = b.hTarget.Get();
+          	if ( pTarget && pTarget->IsAlive() )
+          	{
+          		Vector vecDelta = pTarget->WorldSpaceCenter() - vecBelly;
+          		if ( vecDelta.Length2D() < 320.0f && vecDelta.z < -25.0f )
+          			vecTargetPos = pTarget->WorldSpaceCenter();
+          	}
+
+          	Vector vecDir = vecTargetPos - vecBelly;
+          	if ( vecDir.z > -30.0f || vecDir.LengthSqr() < 100.0f )
+          		vecDir = Vector( 0.0f, 0.0f, -1.0f );
+          	else
+          		vecDir.NormalizeInPlace();
+
+          	trace_t tr;
+          	UTIL_TraceLine( vecBelly, vecBelly + ( vecDir * 2400.0f ), MASK_SHOT, pGunship, COLLISION_GROUP_NONE, &tr );
+
+          	bool bOldPrec = CBaseEntity::IsPrecacheAllowed(); CBaseEntity::SetAllowPrecache( true );
+          	CBaseEntity::PrecacheModel( "effects/blueblacklargebeam.vmt" );
+          	CBaseEntity::PrecacheModel( "sprites/physbeam.vmt" );
+          	CBaseEntity::PrecacheModel( "sprites/laserbeam.vmt" );
+          	CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
+          	CBaseEntity::PrecacheModel( "effects/strider_bulge_dudv.vmt" );
+          	enginesound->PrecacheSound( "npc/strider/fire.wav", true );
+          	CBaseEntity::SetAllowPrecache( bOldPrec );
+
+          	pGunship->EmitSound( "npc/strider/fire.wav" );
+
+          	CBeam *pO = CBeam::BeamCreate( "effects/blueblacklargebeam.vmt", 9.0f );
+          	if ( pO ) { pO->PointsInit( vecBelly, tr.endpos ); pO->SetColor( 75, 165, 255 ); pO->SetBrightness( 255 ); pO->SetNoise( 0.9f ); pO->SetEndWidth( 24.0f ); pO->LiveForTime( 0.36f ); }
+          	CBeam *pM = CBeam::BeamCreate( "sprites/physbeam.vmt", 5.2f );
+          	if ( pM ) { pM->PointsInit( vecBelly, tr.endpos ); pM->SetColor( 55, 145, 255 ); pM->SetBrightness( 255 ); pM->SetNoise( 1.2f ); pM->SetEndWidth( 14.0f ); pM->LiveForTime( 0.30f ); }
+          	CBeam *pC = CBeam::BeamCreate( "sprites/laserbeam.vmt", 2.6f );
+          	if ( pC ) { pC->PointsInit( vecBelly, tr.endpos ); pC->SetColor( 255, 255, 255 ); pC->SetBrightness( 255 ); pC->SetNoise( 0.1f ); pC->SetEndWidth( 6.8f ); pC->LiveForTime( 0.24f ); }
+
+          #if SC_HAS_NATIVE_CONCUSSIVE_BLAST
+          	CreateConcussiveBlast( tr.endpos, tr.plane.normal, pGunship, 1.0f );
+          #endif
+          	CBaseEntity *pPE = CreateEntityByName( "env_physexplosion" );
+          	if ( pPE )
+          	{
+          		pPE->SetAbsOrigin( tr.endpos + tr.plane.normal * 10.0f );
+          		pPE->KeyValue( "magnitude", "520" );
+          		pPE->KeyValue( "radius", "360" );
+          		pPE->KeyValue( "spawnflags", "1" );
+          		DispatchSpawn( pPE ); pPE->Activate();
+          		pPE->AcceptInput( "Explode", pGunship, pGunship, variant_t(), 0 );
+          		pPE->SetThink( &CBaseEntity::SUB_Remove );
+          		pPE->SetNextThink( gpGlobals->curtime + 0.5f );
+          	}
+
+          	UTIL_DecalTrace( &tr, "Scorch" );
+          	CEffectData data; data.m_vOrigin = tr.endpos; data.m_vNormal = tr.plane.normal;
+          	DispatchEffect( "cball_explode", data );
+          	DispatchEffect( "AR2Explosion", data );
+
+          	CSprite *pBg = CSprite::SpriteCreate( "effects/strider_bulge_dudv.vmt", tr.endpos + tr.plane.normal * 16.0f, false );
+          	if ( pBg ) { pBg->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone ); pBg->SetScale( 0.7f ); pBg->Expand( 20.0f, 820.0f ); }
+          	CSprite *pIG = CSprite::SpriteCreate( "sprites/glow01.vmt", tr.endpos + tr.plane.normal * 12.0f, false );
+          	if ( pIG ) { pIG->SetTransparency( kRenderTransAdd, 50, 145, 255, 255, kRenderFxNoDissipation ); pIG->SetScale( 3.0f ); pIG->Expand( 16.0f, 760.0f ); }
+
+          	if ( tr.m_pEnt && tr.m_pEnt != pGunship && !tr.m_pEnt->IsPlayer() && !SC_IsSummonEntity( tr.m_pEnt ) )
+          	{
+          		CTakeDamageInfo dd( pGunship, pGunship, 600.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
+          		CalculateExplosiveDamageForce( &dd, vecDir, tr.endpos, 4.5f );
+          		tr.m_pEnt->TakeDamage( dd );
+          	}
+          	CTakeDamageInfo di( pGunship, pGunship, 340.0f, DMG_DISSOLVE | DMG_BLAST | DMG_ENERGYBEAM );
+          	CalculateExplosiveDamageForce( &di, vecDir, tr.endpos, 4.5f );
+          	RadiusDamage( di, tr.endpos, 310.0f, CLASS_NONE, pGunship );
+          	UTIL_ScreenShake( tr.endpos, 22.0f, 150.0f, 1.3f, 1200.0f, SHAKE_START );
+
+          	SC_StopBellyEffects( idx, false );
+          	b.flCooldownEnd = gpGlobals->curtime + 9.0f;
+          	int iNextTr = ( g_SCSummons[idx].iTrackIdx + 1 ) % SC_NUM_GS_TRACKS;
+          	g_SCSummons[idx].iTrackIdx = iNextTr;
+          	SC_SendEntityInputStr( pGunship, pPlayer, "SetTrack", s_szSCGsTrackNames[iNextTr] );
+          }
+
+          static void SC_StartGunshipBellyCharge( CBaseEntity *pGunship, CBasePlayer *pPlayer, int idx, CBaseEntity *pTarget )
+          {
+          	SC_StopBellyEffects( idx, false );
+          	SCGunshipBelly_t &b = g_SCBelly[idx];
+          	b.iState = GS_BELLY_CHARGING;
+          	b.hTarget = pTarget;
+          	b.vecAimPos = pTarget ? pTarget->WorldSpaceCenter() : ( pGunship->GetAbsOrigin() - Vector( 0, 0, 320.0f ) );
+          	b.flStateStart = gpGlobals->curtime;
+          	b.bBlueStarted = false;
+
+          	bool bOldPrec = CBaseEntity::IsPrecacheAllowed(); CBaseEntity::SetAllowPrecache( true );
+          	CBaseEntity::PrecacheModel( "effects/strider_pinch_dudv.vmt" );
+          	CBaseEntity::PrecacheModel( "sprites/strider_blackball.vmt" );
+          	CBaseEntity::PrecacheModel( "effects/strider_muzzle.vmt" );
+          	CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
+          	CBaseEntity::PrecacheModel( "sprites/laserbeam.vmt" );
+          	enginesound->PrecacheSound( "npc/strider/charging.wav", true );
+          	CBaseEntity::SetAllowPrecache( bOldPrec );
+
+          	Vector vecBelly = SC_GetGunshipBellyPos( pGunship );
+          	pGunship->EmitSound( "npc/strider/charging.wav" );
+
+          	CSprite *pPinch = CSprite::SpriteCreate( "effects/strider_pinch_dudv.vmt", vecBelly, false );
+          	if ( pPinch ) { pPinch->SetMoveType( MOVETYPE_NONE ); pPinch->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pPinch->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone ); pPinch->SetScale( 0.22f ); b.hPinch = pPinch; }
+
+          	CSprite *pBlack = CSprite::SpriteCreate( "sprites/strider_blackball.vmt", vecBelly, false );
+          	if ( pBlack ) { pBlack->SetMoveType( MOVETYPE_NONE ); pBlack->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pBlack->SetTransparency( kRenderTransTexture, 4, 8, 22, 40, kRenderFxNone ); pBlack->SetBrightness( 40 ); pBlack->SetScale( 0.12f ); b.hBlack = pBlack; }
+
+          	if ( g_hSCGunshipDiveTrack.Get() && pTarget )
+          	{
+          		g_hSCGunshipDiveTrack.Get()->SetAbsOrigin( SC_ComputeGunshipHoverPos( pGunship, pTarget ) );
+          		SC_SendEntityInputStr( pGunship, pPlayer, "SetTrack", "sc_gs_pt_dive" );
+          	}
+          }
+
+          static void SC_UpdateGunshipBellyPerFrame( CBasePlayer *pPlayer )
+          {
+          	if ( !pPlayer ) return;
+          	float flNow = gpGlobals->curtime;
+
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		if ( g_SCSummons[i].iType != 3 ) continue;
+          		CBaseEntity *pGunship = g_SCSummons[i].hEnt.Get();
+          		SCGunshipBelly_t &b = g_SCBelly[i];
+          		if ( !pGunship || !pGunship->IsAlive() )
+          		{
+          			if ( b.iState != GS_BELLY_IDLE || b.hPinch.Get() || b.hBlack.Get() || b.hHalo.Get() || b.hMuzzle.Get() || b.hGuideBeam.Get() )
+          				SC_StopBellyEffects( i, true );
+          			continue;
+          		}
+          		if ( b.iState != GS_BELLY_CHARGING ) continue;
+
+          		float flEl = flNow - b.flStateStart;
+          		Vector vecBelly = SC_GetGunshipBellyPos( pGunship );
+          		CBaseEntity *pTarget = b.hTarget.Get();
+          		if ( pTarget && pTarget->IsAlive() )
+          		{
+          			Vector vecD = pTarget->WorldSpaceCenter() - vecBelly;
+          			if ( vecD.Length2D() < 320.0f && vecD.z < -25.0f )
+          				b.vecAimPos = pTarget->WorldSpaceCenter();
+          		}
+
+          		// Estabiliza o Gunship em pairado sobre o alvo durante o carregamento
+          		if ( flNow >= b.flNextSteerTime )
+          		{
+          			b.flNextSteerTime = flNow + 0.08f;
+          			Vector vecVel = pGunship->GetAbsVelocity();
+          			Vector vecHover = ( pTarget && pTarget->IsAlive() ) ? SC_ComputeGunshipHoverPos( pGunship, pTarget ) : ( b.vecAimPos + Vector( 0, 0, 220.0f ) );
+          			if ( g_hSCGunshipDiveTrack.Get() ) g_hSCGunshipDiveTrack.Get()->SetAbsOrigin( vecHover );
+          			Vector vecPull = vecHover - pGunship->GetAbsOrigin();
+          			vecPull.z *= 0.4f;
+          			if ( vecPull.Length2D() > 32.0f )
+          			{
+          				vecPull.NormalizeInPlace();
+          				pGunship->SetAbsVelocity( vecVel * 0.80f + vecPull * 65.0f );
+          			}
+          			else
+          			{
+          				pGunship->SetAbsVelocity( Vector( vecVel.x * 0.78f, vecVel.y * 0.78f, vecVel.z * 0.85f ) );
+          			}
+          		}
+
+          		if ( b.hPinch.Get() )
+          		{
+          			if ( flEl >= 0.65f ) { UTIL_Remove( b.hPinch.Get() ); b.hPinch = NULL; }
+          			else { CSprite *p = static_cast<CSprite*>( b.hPinch.Get() ); p->SetAbsOrigin( vecBelly ); p->SetScale( 0.22f - clamp( flEl / 0.65f, 0.0f, 1.0f ) * 0.17f ); }
+          		}
+          		if ( b.hBlack.Get() )
+          		{
+          			if ( flEl >= 1.15f ) { UTIL_Remove( b.hBlack.Get() ); b.hBlack = NULL; }
+          			else
+          			{
+          				float fS = ( flEl <= 0.75f ) ? ( 0.12f + ( flEl / 0.75f ) * 0.36f ) : ( 0.48f - ( ( flEl - 0.75f ) / 0.40f ) * 0.32f );
+          				int iA = ( flEl <= 0.75f ) ? (int)( 40.0f + ( flEl / 0.75f ) * 190.0f ) : clamp( (int)( 230.0f * ( 1.0f - ( flEl - 0.75f ) / 0.40f ) ), 1, 230 );
+          				CSprite *p = static_cast<CSprite*>( b.hBlack.Get() );
+          				p->SetAbsOrigin( vecBelly ); p->SetScale( fS );
+          				p->SetTransparency( kRenderTransTexture, 4, 8, 22, iA, kRenderFxNone ); p->SetBrightness( iA );
+          			}
+          		}
+          		if ( flEl >= 0.85f )
+          		{
+          			float f = clamp( ( flEl - 0.85f ) / ( GS_BELLY_CHARGE_TIME - 0.85f ), 0.0f, 1.0f );
+          			Vector vecAimDir = b.vecAimPos - vecBelly;
+          			if ( vecAimDir.z > -30.0f || vecAimDir.LengthSqr() < 100.0f ) vecAimDir = Vector( 0, 0, -1 );
+          			else vecAimDir.NormalizeInPlace();
+          			trace_t trG;
+          			UTIL_TraceLine( vecBelly, vecBelly + vecAimDir * 2400.0f, MASK_SHOT, pGunship, COLLISION_GROUP_NONE, &trG );
+
+          			if ( !b.bBlueStarted )
+          			{
+          				b.bBlueStarted = true;
+          				CSprite *pH = CSprite::SpriteCreate( "sprites/glow01.vmt", vecBelly, false );
+          				if ( pH ) { pH->SetMoveType( MOVETYPE_NONE ); pH->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pH->SetTransparency( kRenderTransAdd, 45, 130, 255, 160, kRenderFxNoDissipation ); pH->SetBrightness( 160 ); pH->SetScale( 1.1f ); b.hHalo = pH; }
+          				CSprite *pMz = CSprite::SpriteCreate( "effects/strider_muzzle.vmt", vecBelly, false );
+          				if ( pMz ) { pMz->SetMoveType( MOVETYPE_NONE ); pMz->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pMz->SetTransparency( kRenderTransAdd, 130, 200, 255, 255, kRenderFxNoDissipation ); pMz->SetBrightness( 255 ); pMz->SetScale( 0.30f ); b.hMuzzle = pMz; }
+          				CBeam *pG = CBeam::BeamCreate( "sprites/laserbeam.vmt", 0.6f );
+          				if ( pG ) { pG->PointsInit( vecBelly, trG.endpos ); pG->SetColor( 120, 210, 255 ); pG->SetBrightness( 210 ); pG->SetNoise( 0.0f ); pG->SetEndWidth( 0.8f ); b.hGuideBeam = pG; }
+          			}
+          			if ( b.hHalo.Get() ) { CSprite *p = static_cast<CSprite*>( b.hHalo.Get() ); p->SetAbsOrigin( vecBelly ); p->SetScale( 1.1f + f * 2.4f ); p->SetBrightness( (int)( 160.0f + f * 95.0f ) ); }
+          			if ( b.hMuzzle.Get() ) { CSprite *p = static_cast<CSprite*>( b.hMuzzle.Get() ); p->SetAbsOrigin( vecBelly ); p->SetScale( 0.30f + f * 0.65f ); }
+          			if ( b.hGuideBeam.Get() ) { CBeam *pG = static_cast<CBeam*>( b.hGuideBeam.Get() ); pG->SetStartPos( vecBelly ); pG->SetEndPos( trG.endpos ); pG->SetWidth( 0.6f + f * 0.8f ); pG->SetEndWidth( 0.8f + f * 1.1f ); }
+          		}
+          		if ( flEl >= GS_BELLY_CHARGE_TIME )
+          		{
+          			SC_FireGunshipBellyCannon( pGunship, pPlayer, i );
+          		}
+          	}
+          }
+
+          static void SC_UpdateGunshipBellyAI( CBasePlayer *pPlayer )
+          {
+          	if ( !pPlayer ) return;
+          	float flNow = gpGlobals->curtime;
+
+          	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+          	{
+          		if ( g_SCSummons[i].iType != 3 ) continue;
+          		CBaseEntity *pGunship = g_SCSummons[i].hEnt.Get();
+          		CAI_BaseNPC *pNpc = ( pGunship && pGunship->IsAlive() ) ? pGunship->MyNPCPointer() : NULL;
+          		if ( !pNpc ) continue;
+
+          		SCGunshipBelly_t &b = g_SCBelly[i];
+          		if ( b.iState == GS_BELLY_CHARGING ) continue;
+
+          		Vector vecGsPos = pGunship->GetAbsOrigin();
+          		Vector vecBelly = SC_GetGunshipBellyPos( pGunship );
+
+          		// Se ja esta avancando para ficar em cima do alvo
+          		if ( b.iState == GS_BELLY_ADVANCING )
+          		{
+          			CBaseEntity *pTgt = b.hTarget.Get();
+          			if ( !pTgt || !pTgt->IsAlive() || ( flNow - b.flStateStart ) > 6.5f )
+          			{
+          				SC_StopBellyEffects( i, false );
+          				b.flCooldownEnd = flNow + 3.0f;
+          				SC_SendEntityInputStr( pGunship, pPlayer, "SetTrack", s_szSCGsTrackNames[g_SCSummons[i].iTrackIdx % SC_NUM_GS_TRACKS] );
+          				continue;
+          			}
+
+          			Vector vecTgt = pTgt->WorldSpaceCenter();
+          			Vector vecHover = SC_ComputeGunshipHoverPos( pGunship, pTgt );
+          			if ( g_hSCGunshipDiveTrack.Get() )
+          			{
+          				g_hSCGunshipDiveTrack.Get()->SetAbsOrigin( vecHover );
+          				SC_SendEntityInputStr( pGunship, pPlayer, "SetTrack", "sc_gs_pt_dive" );
+          			}
+
+          			Vector vecDelta = vecTgt - vecGsPos;
+          			float flDist2D = vecDelta.Length2D();
+          			float flDz = vecGsPos.z - vecTgt.z;
+
+          			if ( flDist2D < 230.0f && flDz > 55.0f && flDz < 1350.0f )
+          			{
+          				trace_t trLos;
+          				UTIL_TraceLine( vecBelly, vecTgt, MASK_SOLID_BRUSHONLY, pGunship, COLLISION_GROUP_NONE, &trLos );
+          				if ( trLos.fraction >= 0.92f )
+          				{
+          					SC_StartGunshipBellyCharge( pGunship, pPlayer, i, pTgt );
+          					continue;
+          				}
+          			}
+
+          			// Assistencia de voo suave para garantir que o Gunship avance sobre o alvo
+          			Vector vecToHover = vecHover - vecGsPos;
+          			float flHoverDist = vecToHover.Length();
+          			if ( flHoverDist > 85.0f )
+          			{
+          				trace_t trPath;
+          				UTIL_TraceLine( vecGsPos, vecHover, MASK_SOLID_BRUSHONLY, pGunship, COLLISION_GROUP_NONE, &trPath );
+          				if ( trPath.fraction > 0.45f )
+          				{
+          					vecToHover.NormalizeInPlace();
+          					Vector vecVel = pGunship->GetAbsVelocity();
+          					float flAlong = DotProduct( vecVel, vecToHover );
+          					if ( flAlong < 300.0f )
+          						pGunship->ApplyAbsVelocityImpulse( vecToHover * clamp( 300.0f - flAlong, 45.0f, 150.0f ) );
+          				}
+          			}
+          			continue;
+          		}
+
+          		// Estado IDLE: se ja houver inimigo EMBAIXO, dispara Belly Cannon imediatamente
+          		if ( flNow < b.flCooldownEnd ) continue;
+
+          		CBaseEntity *pUnderTarget = NULL;
+          		float flBestUnderD2 = 255.0f * 255.0f;
+          		CBaseEntity *pAdvanceTarget = NULL;
+          		float flBestAdvD2 = 1650.0f * 1650.0f;
+
+          		CBaseEntity *pOrderTgt = g_hSCOrderTarget.Get();
+          		CBaseEntity *pCurEnemy = pNpc->GetEnemy();
+
+          		for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
+          		{
+          			if ( !SC_IsHostileToPlayer( pPlayer, pEnt ) ) continue;
+          			Vector vecEnPos = pEnt->WorldSpaceCenter();
+          			Vector vecDiff = vecEnPos - vecGsPos;
+          			float flD2 = vecDiff.x * vecDiff.x + vecDiff.y * vecDiff.y;
+          			float flDz = vecGsPos.z - vecEnPos.z;
+
+          			if ( flD2 < flBestUnderD2 && flDz > 55.0f && flDz < 1350.0f )
+          			{
+          				trace_t trDown;
+          				UTIL_TraceLine( vecBelly, vecEnPos, MASK_SOLID_BRUSHONLY, pGunship, COLLISION_GROUP_NONE, &trDown );
+          				if ( trDown.fraction >= 0.92f )
+          				{
+          					flBestUnderD2 = flD2;
+          					pUnderTarget = pEnt;
+          				}
+          			}
+
+          			if ( flD2 < flBestAdvD2 && flDz > -120.0f && flDz < 1200.0f )
+          			{
+          				// Verifica se ha teto livre acima do alvo para o Gunship pairar
+          				trace_t trHead;
+          				UTIL_TraceLine( vecEnPos + Vector( 0, 0, 24.0f ), vecEnPos + Vector( 0, 0, 220.0f ), MASK_SOLID_BRUSHONLY, pEnt, COLLISION_GROUP_NONE, &trHead );
+          				if ( trHead.fraction >= 0.72f )
+          				{
+          					float flScore = flD2;
+          					if ( pEnt == pOrderTgt ) flScore *= 0.25f;
+          					else if ( pEnt == pCurEnemy ) flScore *= 0.55f;
+          					if ( flScore < flBestAdvD2 )
+          					{
+          						flBestAdvD2 = flScore;
+          						pAdvanceTarget = pEnt;
+          					}
+          				}
+          			}
+          		}
+
+          		if ( pUnderTarget )
+          		{
+          			SC_StartGunshipBellyCharge( pGunship, pPlayer, i, pUnderTarget );
+          		}
+          		else if ( pAdvanceTarget && g_hSCGunshipDiveTrack.Get() )
+          		{
+          			b.iState = GS_BELLY_ADVANCING;
+          			b.hTarget = pAdvanceTarget;
+          			b.vecAimPos = pAdvanceTarget->WorldSpaceCenter();
+          			b.flStateStart = flNow;
+          			g_hSCGunshipDiveTrack.Get()->SetAbsOrigin( SC_ComputeGunshipHoverPos( pGunship, pAdvanceTarget ) );
+          			SC_SendEntityInputStr( pGunship, pPlayer, "SetTrack", "sc_gs_pt_dive" );
+          		}
+          	}
           }
 
           static Vector SC_FindGroundSpawnPos( CBasePlayer *pPlayer, float flForward, float flRight, float flExtraZ )
@@ -1503,6 +2128,7 @@ jobs:
           		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get();
           		if ( !pEnt || !pEnt->IsAlive() )
           		{
+          			if ( g_SCSummons[i].iType == 3 ) SC_StopBellyEffects( i, true );
           			g_SCSummons[i].hEnt = NULL;
           			g_SCSummons[i].iType = 0;
           			continue;
@@ -1516,6 +2142,7 @@ jobs:
           	if ( iSlots > SC_MAX_SUMMON_SLOTS ) iSlots = SC_MAX_SUMMON_SLOTS;
           	g_iSCSummonSlotsUsed = iSlots;
           	mod_sc_summon_count.SetValue( iSlots );
+          	if ( nStriders == 0 ) SC_RemoveStriderTracks();
           	if ( nGunships == 0 ) SC_RemoveGunshipTracks();
           }
 
@@ -1626,7 +2253,8 @@ jobs:
           	if ( g_bSCHasOrder && g_hSCOrderTarget.Get() && g_hSCOrderTarget.Get()->IsAlive() ) g_vecSCOrderPos = g_hSCOrderTarget.Get()->GetAbsOrigin();
           	Vector vecAnchor = g_bSCHasOrder ? g_vecSCOrderPos : pPlayer->GetAbsOrigin();
 
-          	bool bHasGunship = false;
+          	bool bHasGunship = false, bHasStrider = false;
+          	Vector vecGsCenter = vecAnchor, vecStCenter = vecAnchor;
           	Vector vecFwd, vecRight, vecUp; pPlayer->EyeVectors( &vecFwd, &vecRight, &vecUp );
           	vecFwd.z = 0.0f; if ( vecFwd.LengthSqr() < 0.01f ) vecFwd = Vector( 1, 0, 0 ); else vecFwd.NormalizeInPlace();
           	vecRight.z = 0.0f; if ( vecRight.LengthSqr() < 0.01f ) vecRight = Vector( 0, 1, 0 ); else vecRight.NormalizeInPlace();
@@ -1713,17 +2341,60 @@ jobs:
           		}
           		else if ( g_SCSummons[i].iType == 2 )
           		{
-          			float flStriderMin = g_bSCHasOrder ? 260.0f : 390.0f;
-          			if ( bImmediateOrder || ( !pEn && flDist > flStriderMin && gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime ) )
+          			bHasStrider = true;
+          			if ( !g_bSCHasOrder && pEn && pEn->IsAlive() )
           			{
-          				static_cast<CSCNpcMoveHelper*>( pNPC )->SC_ForceGoTo( vecAnchor );
-          				g_SCSummons[i].vecLastGoal = vecAnchor;
-          				g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 2.5f;
+          				Vector vecToEn = pEn->GetAbsOrigin() - vecAnchor;
+          				if ( vecToEn.Length2D() < 1600.0f )
+          					vecStCenter = vecAnchor + vecToEn * 0.35f;
+          			}
+          			float flVel2D = pNPC->GetAbsVelocity().Length2D();
+          			float flMoved = ( pNPC->GetAbsOrigin() - g_SCSummons[i].vecLastPos ).Length2D();
+          			g_SCSummons[i].vecLastPos = pNPC->GetAbsOrigin();
+          			if ( flVel2D < 16.0f && flMoved < 10.0f ) g_SCSummons[i].flStuckTime += 0.45f;
+          			else g_SCSummons[i].flStuckTime = 0.0f;
+
+          			bool bInAttack = static_cast<CSCNpcMoveHelper*>( pNPC )->SC_IsInAttackSchedule();
+          			bool bFarFromAnchor = ( pNPC->GetAbsOrigin() - vecStCenter ).Length2D() > 380.0f;
+          			bool bNeedPathKick = bImmediateOrder || ( gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime && !bInAttack && ( g_SCSummons[i].flStuckTime >= 2.2f || bFarFromAnchor ) );
+          			if ( bNeedPathKick )
+          			{
+          				SC_EnsureStriderTracks( pPlayer );
+          				g_flSCStriderPatrolYaw = atan2f( vecFwd.y, vecFwd.x );
+          				SC_UpdateStriderTracksAt( pPlayer, vecStCenter );
+          				int iNextTr = bImmediateOrder ? ( g_SCSummons[i].iTrackIdx % SC_NUM_ST_TRACKS ) : ( ( g_SCSummons[i].iTrackIdx + 1 ) % SC_NUM_ST_TRACKS );
+          				g_SCSummons[i].iTrackIdx = iNextTr;
+          				SC_SendEntityInputStr( pEnt, pPlayer, "SetTargetPath", s_szSCStTrackNames[iNextTr] );
+          				g_SCSummons[i].vecLastGoal = vecStCenter;
+          				g_SCSummons[i].flStuckTime = 0.0f;
+          				g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 3.2f;
           			}
           		}
           		else if ( g_SCSummons[i].iType == 3 )
           		{
           			bHasGunship = true;
+          			if ( !g_bSCHasOrder && pEn && pEn->IsAlive() )
+          			{
+          				Vector vecToEn = pEn->GetAbsOrigin() - vecAnchor;
+          				if ( vecToEn.Length2D() < 1800.0f )
+          					vecGsCenter = vecAnchor + vecToEn * 0.45f;
+          			}
+          			if ( g_SCBelly[i].iState == GS_BELLY_IDLE )
+          			{
+          				float flVel2D = pEnt->GetAbsVelocity().Length2D();
+          				if ( flVel2D < 55.0f ) g_SCSummons[i].flStuckTime += 0.45f;
+          				else g_SCSummons[i].flStuckTime = 0.0f;
+
+          				if ( bImmediateOrder || ( g_SCSummons[i].flStuckTime >= 1.8f && gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime ) )
+          				{
+          					SC_EnsureGunshipTracks( pPlayer );
+          					int iNextTr = ( g_SCSummons[i].iTrackIdx + 1 ) % SC_NUM_GS_TRACKS;
+          					g_SCSummons[i].iTrackIdx = iNextTr;
+          					SC_SendEntityInputStr( pEnt, pPlayer, "SetTrack", s_szSCGsTrackNames[iNextTr] );
+          					g_SCSummons[i].flStuckTime = 0.0f;
+          					g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 2.2f;
+          				}
+          			}
           		}
           		else if ( g_SCSummons[i].iType == 4 && bImmediateOrder )
           		{
@@ -1733,8 +2404,18 @@ jobs:
           		}
           	}
 
-          	if ( bHasGunship && ( bImmediateOrder || ( vecAnchor - g_vecSCGunshipCenter ).Length() > 220.0f ) )
-          		SC_UpdateGunshipTracksAt( pPlayer, vecAnchor );
+          	if ( bHasStrider && ( bImmediateOrder || ( vecStCenter - g_vecSCStriderCenter ).Length2D() > 170.0f ) )
+          	{
+          		SC_EnsureStriderTracks( pPlayer );
+          		g_flSCStriderPatrolYaw = atan2f( vecFwd.y, vecFwd.x );
+          		SC_UpdateStriderTracksAt( pPlayer, vecStCenter );
+          	}
+          	if ( bHasGunship && ( bImmediateOrder || ( vecGsCenter - g_vecSCGunshipCenter ).Length2D() > 180.0f ) )
+          	{
+          		SC_EnsureGunshipTracks( pPlayer );
+          		g_flSCGunshipOrbitYaw += 0.35f;
+          		SC_UpdateGunshipTracksAt( pPlayer, vecGsCenter );
+          	}
           }
 
           static void SC_SpawnOrderMarker( const Vector &vecPos, bool bIsHostile )
@@ -1753,6 +2434,7 @@ jobs:
           	g_flSCLastOrderTime = -10.0f;
           	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
           	{
+          		if ( g_SCSummons[i].iType == 3 && g_SCBelly[i].iState == GS_BELLY_ADVANCING ) SC_StopBellyEffects( i, false );
           		g_SCSummons[i].flNextMoveTime = 0.0f;
           		g_SCSummons[i].flStuckTime = 0.0f;
           		g_SCSummons[i].vecLastGoal = vec3_origin;
@@ -1783,10 +2465,12 @@ jobs:
           				if ( pEnt->IsAlive() ) { pEnt->SetThink( &CBaseEntity::SUB_Remove ); pEnt->SetNextThink( gpGlobals->curtime + 0.45f ); }
           			}
           		}
+          		SC_StopBellyEffects( i, true );
           		g_SCSummons[i].hEnt = NULL; g_SCSummons[i].iType = 0;
           		g_SCSummons[i].flStuckTime = 0.0f; g_SCSummons[i].flNextMoveTime = 0.0f; g_SCSummons[i].flNextYieldTime = 0.0f;
           	}
           	g_bSCAllowSummonDissolve = false;
+          	SC_RemoveStriderTracks();
           	SC_RemoveGunshipTracks();
           	g_iSCSummonSlotsUsed = 0; g_bSCHasOrder = false; g_hSCOrderTarget = NULL;
           	mod_sc_summon_count.SetValue( 0 );
@@ -1798,7 +2482,7 @@ jobs:
           	g_bSCNeedSummonRescan = false;
           	if ( !pPlayer ) return;
 
-          	bool bFoundGunship = false;
+          	bool bFoundGunship = false, bFoundStrider = false;
           	bool bFoundAny = false;
           	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
           	{
@@ -1811,11 +2495,11 @@ jobs:
           		const char *szName = STRING( pEnt->GetEntityName() );
           		if ( szName && szName[0] )
           		{
-          			for ( int t = 0; t < 4; t++ )
-          			{
-          				char szPt[16]; Q_snprintf( szPt, sizeof(szPt), "sc_gs_pt_%d", t );
-          				if ( !Q_stricmp( szName, szPt ) ) g_SCGunshipTracks[t] = pEnt;
-          			}
+          			for ( int t = 0; t < SC_NUM_GS_TRACKS; t++ )
+          				if ( !Q_stricmp( szName, s_szSCGsTrackNames[t] ) ) g_SCGunshipTracks[t] = pEnt;
+          			if ( !Q_stricmp( szName, "sc_gs_pt_dive" ) ) g_hSCGunshipDiveTrack = pEnt;
+          			for ( int t = 0; t < SC_NUM_ST_TRACKS; t++ )
+          				if ( !Q_stricmp( szName, s_szSCStTrackNames[t] ) ) g_SCStriderTracks[t] = pEnt;
           		}
           		int iType = SC_GetSummonTypeByName( pEnt );
           		if ( iType <= 0 || !pEnt->IsAlive() ) continue;
@@ -1824,15 +2508,12 @@ jobs:
           			SC_AddSummonHandle( pEnt, iType );
           			bFoundAny = true;
           		}
+          		if ( iType == 2 ) bFoundStrider = true;
           		if ( iType == 3 ) bFoundGunship = true;
           	}
 
-          	if ( bFoundGunship )
-          	{
-          		bool bTracksOk = true;
-          		for ( int t = 0; t < 4; t++ ) if ( !g_SCGunshipTracks[t].Get() ) { bTracksOk = false; break; }
-          		if ( !bTracksOk ) SC_CreateGunshipTracks( pPlayer );
-          	}
+          	if ( bFoundStrider ) SC_EnsureStriderTracks( pPlayer );
+          	if ( bFoundGunship ) SC_EnsureGunshipTracks( pPlayer );
 
           	SC_RecalcSummonSlots();
           	if ( bFoundAny || SC_HasAliveSummons() )
@@ -1948,6 +2629,8 @@ jobs:
 
           	if ( mod_super_combine.GetBool() || SC_HasAliveSummons() )
           	{
+          		SC_UpdateGunshipBellyPerFrame( pPlayer );
+          		if ( flNow >= g_flSCNextBellyScan )     { g_flSCNextBellyScan = flNow + 0.15f;     SC_UpdateGunshipBellyAI( pPlayer ); }
           		if ( flNow >= g_flSCNextAiUpdate )      { g_flSCNextAiUpdate = flNow + 0.35f;      SC_SyncSummonRelations( pPlayer ); }
           		if ( flNow >= g_flSCNextYieldUpdate )   { g_flSCNextYieldUpdate = flNow + 0.14f;   SC_UpdatePlayerYield( pPlayer ); }
           		if ( flNow >= g_flSCNextManhackUpdate ) { g_flSCNextManhackUpdate = flNow + 0.25f; SC_UpdateManhackSteering( pPlayer ); }
@@ -1958,16 +2641,33 @@ jobs:
           static void SC_SpawnSingleUnit( CBasePlayer *pPlayer, const char *szClass, const Vector &pos, const QAngle &ang, int iType )
           {
           	bool bOld = CBaseEntity::IsPrecacheAllowed(); CBaseEntity::SetAllowPrecache( true );
+          	int iExistingSame = 0;
+          	for ( int k = 0; k < SC_MAX_SUMMON_ENTS; k++ )
+          		if ( g_SCSummons[k].hEnt.Get() && g_SCSummons[k].hEnt.Get()->IsAlive() && g_SCSummons[k].iType == iType ) iExistingSame++;
+
+          	int iStartTr = 0;
           	CBaseEntity *pEnt = CreateEntityByName( szClass );
           	if ( pEnt )
           	{
           		if ( iType == 1 )      { pEnt->KeyValue( "targetname", "sc_summon_elite" ); pEnt->KeyValue( "model", "models/combine_super_soldier.mdl" ); pEnt->KeyValue( "additionalequipment", "weapon_ar2" ); pEnt->KeyValue( "NumGrenades", "5" ); pEnt->KeyValue( "spawnflags", "8448" ); }
-          		else if ( iType == 2 ) { pEnt->KeyValue( "targetname", "sc_summon_strider" ); }
-          		else if ( iType == 3 ) { pEnt->KeyValue( "targetname", "sc_summon_gunship" ); SC_CreateGunshipTracks( pPlayer ); pEnt->KeyValue( "target", "sc_gs_pt_0" ); }
+          		else if ( iType == 2 ) { pEnt->KeyValue( "targetname", "sc_summon_strider" ); SC_EnsureStriderTracks( pPlayer ); iStartTr = ( iExistingSame * 2 ) % SC_NUM_ST_TRACKS; pEnt->KeyValue( "target", s_szSCStTrackNames[iStartTr] ); }
+          		else if ( iType == 3 ) { pEnt->KeyValue( "targetname", "sc_summon_gunship" ); SC_EnsureGunshipTracks( pPlayer ); iStartTr = ( iExistingSame * 3 ) % SC_NUM_GS_TRACKS; pEnt->KeyValue( "target", s_szSCGsTrackNames[iStartTr] ); }
           		else if ( iType == 4 ) { pEnt->KeyValue( "targetname", "sc_summon_manhack" ); }
           		pEnt->SetAbsOrigin( pos ); pEnt->SetAbsAngles( ang ); DispatchSpawn( pEnt ); pEnt->Activate();
           		if ( iType == 1 ) { pEnt->SetMaxHealth( 180 ); pEnt->SetHealth( 180 ); }
+          		else if ( iType == 2 )
+          		{
+          			SC_SendEntityInputStr( pEnt, pPlayer, "EnableAggressiveBehavior", NULL );
+          			SC_SendEntityInputStr( pEnt, pPlayer, "SetTargetPath", s_szSCStTrackNames[iStartTr] );
+          		}
+          		else if ( iType == 3 )
+          		{
+          			SC_SendEntityInputStr( pEnt, pPlayer, "OmniscientOn", NULL );
+          			SC_SendEntityInputStr( pEnt, pPlayer, "SetTrack", s_szSCGsTrackNames[iStartTr] );
+          		}
           		SC_AddSummonHandle( pEnt, iType );
+          		for ( int k = 0; k < SC_MAX_SUMMON_ENTS; k++ )
+          			if ( g_SCSummons[k].hEnt.Get() == pEnt ) { g_SCSummons[k].iTrackIdx = iStartTr; break; }
           		CEffectData fx; fx.m_vOrigin = pos; fx.m_vNormal = Vector( 0, 0, 1 ); DispatchEffect( "cball_explode", fx );
           	}
           	CBaseEntity::SetAllowPrecache( bOld );
@@ -2101,6 +2801,9 @@ jobs:
           		if ( pTarget->IRelationType( pPlayer ) != D_LI )
           		{
           			g_bSCHasOrder = true; g_hSCOrderTarget = pTarget; g_vecSCOrderPos = pTarget->GetAbsOrigin();
+          			for ( int k = 0; k < SC_MAX_SUMMON_ENTS; k++ )
+          				if ( g_SCSummons[k].iType == 3 && g_SCBelly[k].iState == GS_BELLY_IDLE && g_SCBelly[k].flCooldownEnd > gpGlobals->curtime + 1.0f )
+          					g_SCBelly[k].flCooldownEnd = gpGlobals->curtime + 1.0f;
           			SC_RecordPlayerAttacker( pTarget ); SC_SyncSummonRelations( pPlayer ); SC_UpdateSummonFollow( pPlayer, true );
           			SC_SpawnOrderMarker( pTarget->GetAbsOrigin(), true );
           			enginesound->PrecacheSound( "buttons/blip1.wav", true );
@@ -2156,12 +2859,12 @@ jobs:
           	SC_DissolveAllSummons( pPlayer, true );
           }
           """)
-          sc_server_impl = sc_server_impl.replace("__DISSOLVE_CALL__", dissolve_call).replace("__BLOCKS_LOS_CALL__", blocks_los_call)
+          sc_server_impl = sc_server_impl.replace("__DISSOLVE_CALL__", dissolve_call).replace("__BLOCKS_LOS_CALL__", blocks_los_call).replace("__SC_CONCUSSIVE_DECL__", sc_concussive_decl)
           if "CON_COMMAND( sc_toggle" not in pl_txt:
               pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/8 Server V13 ok.")
+          print("5/8 Server V14 ok.")
 
           # =====================================================================
           # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
@@ -2544,7 +3247,7 @@ jobs:
           print("7/8 HUD azul-ciano ok.")
 
           # =====================================================================
-          # 7) CLIENTE: MOD MENU (SEM ARCHIVE) + SUPER COMBINE + BRACOS 3D ELITE (V13)
+          # 7) CLIENTE: MOD MENU (SEM ARCHIVE) + SUPER COMBINE + BRACOS 3D ELITE (V14)
           # =====================================================================
           found_touch_texs = []
           for tf in glob.glob("**/touch.cpp", recursive=True):
@@ -3108,7 +3811,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("8/8 Cliente V13 ok.")
+          print("8/8 Cliente V14 ok.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -3135,9 +3838,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V13)
+      - name: Salvar libserver.so e libclient.so (Super Combine V14)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v13-${{ inputs.arch }}
+          name: hl2-super-combine-v14-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
