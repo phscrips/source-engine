@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V15 (Saves Separados + Traje Elite Kleiner + Sem BinocOverlay)
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V16 (Olho Ciano Traje Elite + Animacao Maos Elite)
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -665,6 +665,7 @@ jobs:
               	SC_ClearEliteVMCache();
               	if ( !filesystem ) return;
               	static const char *s_szKnownVMs[] = {
+              		"models/weapons/v_hands.mdl",
               		"models/weapons/v_irifle.mdl",
               		"models/weapons/v_smg1.mdl",
               		"models/weapons/v_pistol.mdl",
@@ -778,7 +779,7 @@ jobs:
           if '#include "engine/IEngineSound.h"' not in hl2p_txt:
               hl2p_txt = hl2p_txt.replace('#include "tier0/memdbgon.h"', '#include "engine/IEngineSound.h"\n#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in hl2p_txt else '#include "engine/IEngineSound.h"\n' + hl2p_txt
           if "extern ConVar mod_super_combine;" not in hl2p_txt:
-              ext_blk = "\nextern ConVar mod_super_combine;\nextern ConVar mod_sc_nvg;\nextern void SC_PrecacheAllEliteViewModels( void );\n"
+              ext_blk = "\nextern ConVar mod_super_combine;\nextern ConVar mod_sc_campaign_mode;\nextern ConVar mod_sc_nvg;\nextern void SC_PrecacheAllEliteViewModels( void );\nextern const char *SC_ResolveEliteViewModel( const char *szOrigVM );\n"
               hl2p_txt = hl2p_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"' + ext_blk, 1) if '#include "tier0/memdbgon.h"' in hl2p_txt else ext_blk + hl2p_txt
 
           if "iMaxSuperArmor = 200" not in hl2p_txt:
@@ -828,6 +829,34 @@ jobs:
                   r'\1\n\tPrecacheModel( "models/combine_super_soldier.mdl" );\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "effects/blueblacklargebeam.vmt" );\n\tPrecacheModel( "effects/strider_muzzle.vmt" );\n\tPrecacheModel( "effects/strider_pinch_dudv.vmt" );\n\tPrecacheModel( "effects/strider_bulge_dudv.vmt" );\n\tPrecacheModel( "sprites/strider_blackball.vmt" );\n\tPrecacheModel( "sprites/steam1.vmt" );\n\tPrecacheModel( "sprites/physbeam.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n\tenginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );\n\tenginesound->PrecacheSound( "ambient/energy/zap7.wav", true );\n\tenginesound->PrecacheSound( "items/suitchargeok1.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/charging.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/fire.wav", true );\n\tSC_PrecacheAllEliteViewModels();\n',
                   hl2p_txt, count=1
               )
+          if "SC_ResolveEliteViewModel" not in hl2p_txt.split("StartAdmireGlovesAnimation", 1)[-1][:1600]:
+              m_adm = re.search(r'(void\s+CHL2_Player::StartAdmireGlovesAnimation\s*\([^)]*\)\s*\{)', hl2p_txt)
+              if m_adm:
+                  b_s = hl2p_txt.find("{", m_adm.end() - 1)
+                  depth, idx = 0, b_s
+                  while idx < len(hl2p_txt):
+                      if hl2p_txt[idx] == "{": depth += 1
+                      elif hl2p_txt[idx] == "}":
+                          depth -= 1
+                          if depth == 0:
+                              body = hl2p_txt[b_s + 1:idx]
+                              new_body = re.sub(
+                                  r'"models/weapons/v_hands\.mdl"',
+                                  'SC_ResolveEliteViewModel( "models/weapons/v_hands.mdl" )',
+                                  body,
+                                  flags=re.IGNORECASE
+                              )
+                              if "SC_ResolveEliteViewModel" not in new_body:
+                                  new_body = re.sub(
+                                      r'(->Set(?:Weapon)?Model\s*\(\s*)([^,)]+)',
+                                      r'\1SC_ResolveEliteViewModel( \2 )',
+                                      new_body,
+                                      count=1
+                                  )
+                              activate_hook = "\n\tif ( mod_sc_campaign_mode.GetInt() == 2 ) mod_super_combine.SetValue( 1 );\n"
+                              hl2p_txt = hl2p_txt[:b_s + 1] + activate_hook + new_body + hl2p_txt[idx:]
+                              break
+                      idx += 1
           with open(hl2p_path, "w", encoding="utf-8") as f:
               f.write(hl2p_txt)
           print("3/8 hl2_player ok.")
@@ -897,6 +926,7 @@ jobs:
               ConVar mod_infinite_armor( "mod_infinite_armor", "0", FCVAR_REPLICATED, "Impede o Suit de diminuir ao tomar dano" );
               ConVar mod_super_combine( "mod_super_combine", "0", FCVAR_REPLICATED, "Ativa o Modo Super Combine" );
               ConVar mod_sc_campaign_mode( "mod_sc_campaign_mode", "-1", FCVAR_REPLICATED, "Modo salvo da campanha (-1=aguardando, 0=escolher, 1=Gordon Normal, 2=Super Combine)" );
+              ConVar mod_sc_elite_suit_ent( "mod_sc_elite_suit_ent", "-1", FCVAR_REPLICATED, "Entindex do Traje Elite na capsula do Kleiner para o olho ciano" );
               ConVar mod_sc_shield( "mod_sc_shield", "0", FCVAR_REPLICATED, "Ativa o Escudo frontal Combine" );
               ConVar mod_sc_nvg( "mod_sc_nvg", "0", FCVAR_REPLICATED, "Ativa a Visao Noturna Combine" );
               ConVar mod_sc_shield_hit( "mod_sc_shield_hit", "0", FCVAR_REPLICATED, "Timestamp do ultimo impacto bloqueado pelo Escudo" );
@@ -986,7 +1016,7 @@ jobs:
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE V15 SERVER: SAVES SEPARADOS + TRAJE ELITE KLEINER + STRIDER/GUNSHIP + BELLY CANNON
+          // SUPER COMBINE V16 SERVER: OLHO CIANO + ANIMACAO MAOS ELITE + SAVES SEPARADOS + BELLY CANNON
           // =========================================================================
           __SC_CONCUSSIVE_DECL__
 
@@ -2546,6 +2576,7 @@ jobs:
 
           static void SC_RemoveEliteSuitLight( void )
           {
+          	mod_sc_elite_suit_ent.SetValue( -1 );
           	if ( g_hSCEliteSuitLight.Get() )
           	{
           		UTIL_Remove( g_hSCEliteSuitLight.Get() );
@@ -2605,6 +2636,7 @@ jobs:
 
           	if ( pFoundSuit && !pFoundSuit->IsEffectActive( EF_NODRAW ) )
           	{
+          		mod_sc_elite_suit_ent.SetValue( pFoundSuit->entindex() );
           		if ( !g_hSCEliteSuitLight.Get() )
           		{
           			CBaseEntity *pL = CreateEntityByName( "light_dynamic" );
@@ -2695,6 +2727,7 @@ jobs:
           		SC_ClearEliteVMCache();
           		mod_sc_summon_count.SetValue( 0 );
           		mod_sc_campaign_mode.SetValue( -1 );
+          		mod_sc_elite_suit_ent.SetValue( -1 );
           		mod_sc_shield.SetValue( 0 );
           		if ( gpGlobals && gpGlobals->eLoadType == MapLoad_Background )
           		{
@@ -2712,6 +2745,7 @@ jobs:
           	{
           		SC_ClearTrackingArrays();
           		mod_sc_campaign_mode.SetValue( -1 );
+          		mod_sc_elite_suit_ent.SetValue( -1 );
           	}
           	virtual void LevelShutdownPreEntity( void )
           	{
@@ -2883,10 +2917,27 @@ jobs:
           static void SC_SyncPlayerEliteViewModel( CBasePlayer *pPlayer )
           {
           	if ( !pPlayer || !pPlayer->IsAlive() || pPlayer->IsInAVehicle() ) return;
-          	CBaseCombatWeapon *pWep = pPlayer->GetActiveWeapon();
-          	if ( !pWep ) return;
           	CBaseViewModel *pVM = pPlayer->GetViewModel( 0 );
           	if ( !pVM || pVM->IsEffectActive( EF_NODRAW ) ) return;
+
+          	CBaseCombatWeapon *pWep = pPlayer->GetActiveWeapon();
+          	if ( !pWep )
+          	{
+          		const char *szCurH = STRING( pVM->GetModelName() );
+          		if ( szCurH && Q_stristr( szCurH, "v_hands.mdl" ) != NULL )
+          		{
+          			const char *szWantH = SC_ResolveEliteViewModel( "models/weapons/v_hands.mdl" );
+          			if ( szWantH && szWantH[0] && Q_stricmp( szCurH, szWantH ) != 0 )
+          			{
+          				float flCycle = pVM->GetCycle();
+          				pVM->SetModel( szWantH );
+          				int iSeq = pVM->SelectWeightedSequence( ACT_VM_IDLE );
+          				pVM->SendViewModelMatchingSequence( iSeq >= 0 ? iSeq : 0 );
+          				pVM->SetCycle( flCycle );
+          			}
+          		}
+          		return;
+          	}
 
           	const char *szWant = SC_ResolveEliteViewModel( pWep->GetViewModel( 0 ) );
           	if ( !szWant || !szWant[0] ) return;
@@ -2903,7 +2954,7 @@ jobs:
           {
           	SC_PrecacheAllEliteViewModels();
           	static const char *s_szCheck[] = {
-          		"v_irifle", "v_smg1", "v_pistol", "v_357", "v_shotgun", "v_crossbow",
+          		"v_hands", "v_irifle", "v_smg1", "v_pistol", "v_357", "v_shotgun", "v_crossbow",
           		"v_rpg", "v_grenade", "v_crowbar", "v_stunbaton", "v_physcannon",
           		"v_superphyscannon", "v_bugbait"
           	};
@@ -3095,7 +3146,7 @@ jobs:
               pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/8 Server V15 ok.")
+          print("5/8 Server V16 ok.")
 
           # =====================================================================
           # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
@@ -3357,6 +3408,147 @@ jobs:
 
           	pRenderContext->PopMatrix();
           }
+
+          static void SC_DrawEliteSuitCyanEye( void )
+          {
+          	if ( !materials || !cvar ) return;
+          	static ConVar *s_pMode = NULL, *s_pSuitEnt = NULL;
+          	if ( !s_pMode ) s_pMode = cvar->FindVar( "mod_sc_campaign_mode" );
+          	if ( !s_pSuitEnt ) s_pSuitEnt = cvar->FindVar( "mod_sc_elite_suit_ent" );
+          	if ( !s_pMode || s_pMode->GetInt() != 2 || !s_pSuitEnt ) return;
+
+          	int iEntIdx = s_pSuitEnt->GetInt();
+          	if ( iEntIdx <= 0 ) return;
+
+          	C_BaseEntity *pSuit = ClientEntityList().GetBaseEntity( iEntIdx );
+          	if ( !pSuit || pSuit->IsDormant() || pSuit->IsEffectActive( EF_NODRAW ) ) return;
+
+          	C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
+          	if ( !pLocal ) return;
+
+          	Vector vecEyePos = vec3_origin;
+          	QAngle angEye = pSuit->GetAbsAngles();
+          	Vector vecFwd, vecRight, vecUp;
+          	bool bGotAtt = false;
+
+          	C_BaseAnimating *pAnim = pSuit->GetBaseAnimating();
+          	if ( pAnim )
+          	{
+          		int iAtt = pAnim->LookupAttachment( "eyes" );
+          		if ( iAtt > 0 && pAnim->GetAttachment( iAtt, vecEyePos, angEye ) )
+          			bGotAtt = true;
+          	}
+          	AngleVectors( angEye, &vecFwd, &vecRight, &vecUp );
+          	if ( !bGotAtt )
+          		vecEyePos = pSuit->GetAbsOrigin() + Vector( 0.0f, 0.0f, 64.5f ) + ( vecFwd * 4.5f );
+
+          	Vector vecToCam = pLocal->EyePosition() - vecEyePos;
+          	float flCamDist = vecToCam.NormalizeInPlace();
+          	if ( flCamDist > 1800.0f || DotProduct( vecFwd, vecToCam ) < -0.15f ) return;
+
+          	static IMaterial *s_pEyeLensMat = NULL;
+          	static IMaterial *s_pEyeGlowMat = NULL;
+          	if ( !s_pEyeLensMat )
+          	{
+          		KeyValues *kvL = new KeyValues( "UnlitGeneric" );
+          		kvL->SetString( "$basetexture", "sprites/glow01" );
+          		kvL->SetInt( "$translucent", 1 );
+          		kvL->SetInt( "$vertexcolor", 1 );
+          		kvL->SetInt( "$vertexalpha", 1 );
+          		kvL->SetInt( "$nocull", 1 );
+          		s_pEyeLensMat = materials->CreateMaterial( "__sc_elite_suit_eye_lens_v16", kvL );
+          	}
+          	if ( !s_pEyeGlowMat )
+          	{
+          		KeyValues *kvG = new KeyValues( "UnlitGeneric" );
+          		kvG->SetString( "$basetexture", "sprites/glow01" );
+          		kvG->SetInt( "$additive", 1 );
+          		kvG->SetInt( "$vertexcolor", 1 );
+          		kvG->SetInt( "$vertexalpha", 1 );
+          		kvG->SetInt( "$nocull", 1 );
+          		s_pEyeGlowMat = materials->CreateMaterial( "__sc_elite_suit_eye_glow_v16", kvG );
+          	}
+
+          	float flPulse = 0.88f + 0.12f * sinf( gpGlobals->curtime * 3.5f );
+
+          	CMatRenderContextPtr pRenderContext( materials );
+          	pRenderContext->MatrixMode( MATERIAL_MODEL );
+          	pRenderContext->PushMatrix();
+          	pRenderContext->LoadIdentity();
+
+          	if ( s_pEyeLensMat )
+          	{
+          		const int kSegs = 12;
+          		Vector vApex = vecEyePos + ( vecFwd * 1.65f );
+          		Vector vR1[kSegs], vR2[kSegs], vR3[kSegs];
+          		for ( int i = 0; i < kSegs; i++ )
+          		{
+          			float flA = ( 6.2831853f * (float)i ) / (float)kSegs;
+          			Vector vDir = ( vecRight * cosf( flA ) ) + ( vecUp * sinf( flA ) );
+          			vR1[i] = vecEyePos + ( vecFwd * 1.25f ) + ( vDir * 1.15f );
+          			vR2[i] = vecEyePos + ( vecFwd * 0.75f ) + ( vDir * 1.85f );
+          			vR3[i] = vecEyePos + ( vecFwd * 0.35f ) + ( vDir * 2.35f );
+          		}
+
+          		pRenderContext->Bind( s_pEyeLensMat );
+          		IMesh *pLensMesh = pRenderContext->GetDynamicMesh( true );
+          		CMeshBuilder mbL;
+          		mbL.Begin( pLensMesh, MATERIAL_TRIANGLES, kSegs * 5 );
+          		for ( int i = 0; i < kSegs; i++ )
+          		{
+          			int j = ( i + 1 ) % kSegs;
+          			// Centro branco-ciano -> anel 1 ciano solido (cobre totalmente o olho vermelho)
+          			mbL.Position3f( vApex.x, vApex.y, vApex.z );     mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 205, 255, 255, 255 ); mbL.AdvanceVertex();
+          			mbL.Position3f( vR1[i].x, vR1[i].y, vR1[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
+          			mbL.Position3f( vR1[j].x, vR1[j].y, vR1[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
+
+          			// Anel 1 -> Anel 2 (ciano eletrico)
+          			mbL.Position3f( vR1[i].x, vR1[i].y, vR1[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
+          			mbL.Position3f( vR2[i].x, vR2[i].y, vR2[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
+          			mbL.Position3f( vR2[j].x, vR2[j].y, vR2[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
+          			mbL.Position3f( vR1[i].x, vR1[i].y, vR1[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
+          			mbL.Position3f( vR2[j].x, vR2[j].y, vR2[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
+          			mbL.Position3f( vR1[j].x, vR1[j].y, vR1[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 232, 255, 255 );   mbL.AdvanceVertex();
+
+          			// Anel 2 -> Anel 3 (suavizacao transparente nas bordas)
+          			mbL.Position3f( vR2[i].x, vR2[i].y, vR2[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
+          			mbL.Position3f( vR3[i].x, vR3[i].y, vR3[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 165, 255, 0 );     mbL.AdvanceVertex();
+          			mbL.Position3f( vR3[j].x, vR3[j].y, vR3[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 165, 255, 0 );     mbL.AdvanceVertex();
+          			mbL.Position3f( vR2[i].x, vR2[i].y, vR2[i].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
+          			mbL.Position3f( vR3[j].x, vR3[j].y, vR3[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 165, 255, 0 );     mbL.AdvanceVertex();
+          			mbL.Position3f( vR2[j].x, vR2[j].y, vR2[j].z );  mbL.TexCoord2f( 0, 0.5f, 0.5f ); mbL.Color4ub( 0, 200, 255, 238 );   mbL.AdvanceVertex();
+          		}
+          		mbL.End();
+          		pLensMesh->Draw();
+          	}
+
+          	if ( s_pEyeGlowMat )
+          	{
+          		Vector vecGlowPos = vecEyePos + ( vecFwd * 2.05f );
+          		Vector vecWorldUp( 0.0f, 0.0f, 1.0f );
+          		Vector vecCamR = CrossProduct( vecWorldUp, vecToCam );
+          		if ( vecCamR.NormalizeInPlace() < 0.01f ) vecCamR = vecRight;
+          		Vector vecCamU = CrossProduct( vecToCam, vecCamR );
+          		vecCamU.NormalizeInPlace();
+
+          		float flR = 6.2f * flPulse;
+          		Vector p0 = vecGlowPos - ( vecCamR * flR ) + ( vecCamU * flR );
+          		Vector p1 = vecGlowPos + ( vecCamR * flR ) + ( vecCamU * flR );
+          		Vector p2 = vecGlowPos + ( vecCamR * flR ) - ( vecCamU * flR );
+          		Vector p3 = vecGlowPos - ( vecCamR * flR ) - ( vecCamU * flR );
+          		unsigned char aG = (unsigned char)clamp( (int)( 205.0f * flPulse ), 0, 255 );
+
+          		pRenderContext->Bind( s_pEyeGlowMat );
+          		IMesh *pGlowMesh = pRenderContext->GetDynamicMesh( true );
+          		CMeshBuilder mbG;
+          		mbG.Begin( pGlowMesh, MATERIAL_TRIANGLES, 4 );
+          		SC_Emit3DQuad( mbG, p0, 0.0f, 0.0f, p1, 1.0f, 0.0f, p2, 1.0f, 1.0f, p3, 0.0f, 1.0f, 0, 224, 255, aG );
+          		mbG.End();
+          		pGlowMesh->Draw();
+          	}
+
+          	pRenderContext->PopMatrix();
+          }
           """)
 
           view_candidates = []
@@ -3394,11 +3586,11 @@ jobs:
 
                   if bool_params and "DrawTranslucentRenderables" in m_hook.group(1):
                       cond = " && ".join(f"!{bp}" for bp in bool_params)
-                      call_line = f"\n\tif ( {cond} ) SC_DrawWorld3DCombineShield();\n"
+                      call_line = f"\n\tif ( {cond} ) {{ SC_DrawWorld3DCombineShield(); SC_DrawEliteSuitCyanEye(); }}\n"
                   else:
-                      call_line = "\n\tSC_DrawWorld3DCombineShield();\n"
+                      call_line = "\n\tSC_DrawWorld3DCombineShield();\n\tSC_DrawEliteSuitCyanEye();\n"
 
-                  req_incs = ('#include "KeyValues.h"', '#include "iefx.h"', '#include "dlight.h"', '#include "c_baseplayer.h"', '#include "materialsystem/imesh.h"', '#include "materialsystem/imaterial.h"')
+                  req_incs = ('#include "KeyValues.h"', '#include "iefx.h"', '#include "dlight.h"', '#include "c_baseplayer.h"', '#include "cliententitylist.h"', '#include "c_baseanimating.h"', '#include "materialsystem/imesh.h"', '#include "materialsystem/imaterial.h"')
                   miss_v = [inc for inc in req_incs if inc not in vt]
                   if miss_v:
                       inc_s = "\n".join(miss_v) + "\n"
@@ -3478,7 +3670,7 @@ jobs:
           print("7/8 HUD azul-ciano ok.")
 
           # =====================================================================
-          # 7) CLIENTE: MOD MENU + ESCOLHA POR SAVE + BOTOES DINAMICOS (SEM BINOCOVERLAY) (V15)
+          # 7) CLIENTE: MOD MENU + ESCOLHA POR SAVE + BOTOES DINAMICOS (V16)
           # =====================================================================
           found_touch_texs = []
           touch_cpp_txt = ""
@@ -4193,7 +4385,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("8/8 Cliente V15 ok.")
+          print("8/8 Cliente V16 ok.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -4220,9 +4412,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V15)
+      - name: Salvar libserver.so e libclient.so (Super Combine V16)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v15-${{ inputs.arch }}
+          name: hl2-super-combine-v16-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
