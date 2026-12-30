@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V14 (Strider/Gunship Dinamicos + Belly Cannon)
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V15 (Saves Separados + Traje Elite Kleiner + Sem BinocOverlay)
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -825,7 +825,7 @@ jobs:
           if "ambient/energy/powerdown2.wav" not in hl2p_txt:
               hl2p_txt = re.sub(
                   r'(void\s+CHL2_Player::Precache\s*\([^)]*\)\s*\{)',
-                  r'\1\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "effects/blueblacklargebeam.vmt" );\n\tPrecacheModel( "effects/strider_muzzle.vmt" );\n\tPrecacheModel( "effects/strider_pinch_dudv.vmt" );\n\tPrecacheModel( "effects/strider_bulge_dudv.vmt" );\n\tPrecacheModel( "sprites/strider_blackball.vmt" );\n\tPrecacheModel( "sprites/steam1.vmt" );\n\tPrecacheModel( "sprites/physbeam.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n\tenginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );\n\tenginesound->PrecacheSound( "ambient/energy/zap7.wav", true );\n\tenginesound->PrecacheSound( "items/suitchargeok1.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/charging.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/fire.wav", true );\n\tSC_PrecacheAllEliteViewModels();\n',
+                  r'\1\n\tPrecacheModel( "models/combine_super_soldier.mdl" );\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "effects/blueblacklargebeam.vmt" );\n\tPrecacheModel( "effects/strider_muzzle.vmt" );\n\tPrecacheModel( "effects/strider_pinch_dudv.vmt" );\n\tPrecacheModel( "effects/strider_bulge_dudv.vmt" );\n\tPrecacheModel( "sprites/strider_blackball.vmt" );\n\tPrecacheModel( "sprites/steam1.vmt" );\n\tPrecacheModel( "sprites/physbeam.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n\tenginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );\n\tenginesound->PrecacheSound( "ambient/energy/zap7.wav", true );\n\tenginesound->PrecacheSound( "items/suitchargeok1.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/charging.wav", true );\n\tenginesound->PrecacheSound( "npc/strider/fire.wav", true );\n\tSC_PrecacheAllEliteViewModels();\n',
                   hl2p_txt, count=1
               )
           with open(hl2p_path, "w", encoding="utf-8") as f:
@@ -884,7 +884,7 @@ jobs:
               dissolve_inc = os.path.basename(dp)
               break
 
-          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', '#include "engine/IEngineSound.h"', '#include "igamesystem.h"', '#include "baseviewmodel_shared.h"', '#include "filesystem.h"', '#include "shake.h"', '#include "takedamageinfo.h"', f'#include "{sprite_inc}"']
+          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', '#include "engine/IEngineSound.h"', '#include "igamesystem.h"', '#include "globalstate.h"', '#include "baseviewmodel_shared.h"', '#include "filesystem.h"', '#include "shake.h"', '#include "takedamageinfo.h"', f'#include "{sprite_inc}"']
           if dissolve_inc:
               pl_needed_inc.append(f'#include "{dissolve_inc}"')
           missing_pl_inc = [inc for inc in pl_needed_inc if inc not in pl_txt]
@@ -896,6 +896,7 @@ jobs:
               pl_cvars = textwrap.dedent(r"""
               ConVar mod_infinite_armor( "mod_infinite_armor", "0", FCVAR_REPLICATED, "Impede o Suit de diminuir ao tomar dano" );
               ConVar mod_super_combine( "mod_super_combine", "0", FCVAR_REPLICATED, "Ativa o Modo Super Combine" );
+              ConVar mod_sc_campaign_mode( "mod_sc_campaign_mode", "-1", FCVAR_REPLICATED, "Modo salvo da campanha (-1=aguardando, 0=escolher, 1=Gordon Normal, 2=Super Combine)" );
               ConVar mod_sc_shield( "mod_sc_shield", "0", FCVAR_REPLICATED, "Ativa o Escudo frontal Combine" );
               ConVar mod_sc_nvg( "mod_sc_nvg", "0", FCVAR_REPLICATED, "Ativa a Visao Noturna Combine" );
               ConVar mod_sc_shield_hit( "mod_sc_shield_hit", "0", FCVAR_REPLICATED, "Timestamp do ultimo impacto bloqueado pelo Escudo" );
@@ -974,6 +975,8 @@ jobs:
 
           dissolve_call = 'CEntityDissolve::Create( pEnt, "", gpGlobals->curtime, ENTITY_DISSOLVE_NORMAL );' if dissolve_inc else ''
           blocks_los_call = 'SetBlocksLOS( false );' if has_blocks_los else ''
+          has_set_playback = os.path.exists("game/server/baseanimating.h") and ("SetPlaybackRate(" in open("game/server/baseanimating.h", "r", encoding="utf-8", errors="ignore").read())
+          suit_playback_call = 'pAnim->SetPlaybackRate( 0.0f );' if has_set_playback else 'pAnim->m_flPlaybackRate = 0.0f;'
           sc_concussive_decl = (
               "#define SC_HAS_NATIVE_CONCUSSIVE_BLAST 1\n"
               "extern void CreateConcussiveBlast( const Vector &origin, const Vector &surfaceNormal, CBaseEntity *pOwner, float magnitude );"
@@ -983,7 +986,7 @@ jobs:
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE V14 SERVER: STRIDER/GUNSHIP DINAMICOS + BELLY CANNON + BRACOS 3D ELITE
+          // SUPER COMBINE V15 SERVER: SAVES SEPARADOS + TRAJE ELITE KLEINER + STRIDER/GUNSHIP + BELLY CANNON
           // =========================================================================
           __SC_CONCUSSIVE_DECL__
 
@@ -1064,7 +1067,11 @@ jobs:
           static bool             g_bSCWasActive = false;
           static bool             g_bSCAllowSummonDissolve = false;
           static bool             g_bSCNeedSummonRescan = true;
+          static bool             g_bSCCampaignSynced = false;
+          static bool             g_bSCEliteSuitNotified = false;
           static float            g_flSCLastServerTime = -1.0f;
+          static float            g_flSCNextSuitCheck = 0.0f;
+          static EHANDLE          g_hSCEliteSuitLight = NULL;
 
           static float           g_flSCShieldEnergy = 100.0f;
           static bool            g_bSCShieldDepleted = false;
@@ -1136,6 +1143,7 @@ jobs:
           	g_flSCNextPushSound = 0.0f;
           	g_flSCLastOrderTime = -10.0f;
           	g_flSCShieldLastThink = 0.0f;
+          	g_flSCNextSuitCheck = 0.0f;
           	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
           	{
           		g_SCSummons[i].flNextMoveTime = 0.0f;
@@ -1181,7 +1189,11 @@ jobs:
           	g_hSCOrderTarget = NULL;
           	g_bSCWasActive = false;
           	g_bSCNeedSummonRescan = true;
+          	g_bSCCampaignSynced = false;
+          	g_bSCEliteSuitNotified = false;
           	g_flSCLastServerTime = -1.0f;
+          	g_flSCNextSuitCheck = 0.0f;
+          	g_hSCEliteSuitLight = NULL;
           	SC_ResetSummonTimers();
           }
 
@@ -2523,6 +2535,156 @@ jobs:
           	}
           }
 
+          static void SC_SetGlobalState( const char *szName, GLOBALESTATE state )
+          {
+          	int idx = GlobalEntity_GetIndex( szName );
+          	if ( idx == -1 )
+          		GlobalEntity_Add( szName, STRING( gpGlobals->mapname ), state );
+          	else
+          		GlobalEntity_SetState( idx, state );
+          }
+
+          static void SC_RemoveEliteSuitLight( void )
+          {
+          	if ( g_hSCEliteSuitLight.Get() )
+          	{
+          		UTIL_Remove( g_hSCEliteSuitLight.Get() );
+          		g_hSCEliteSuitLight = NULL;
+          	}
+          }
+
+          static void SC_UpdateEliteSuitDisplay( CBasePlayer *pPlayer )
+          {
+          	if ( mod_sc_campaign_mode.GetInt() != 2 )
+          	{
+          		SC_RemoveEliteSuitLight();
+          		return;
+          	}
+
+          	CBaseEntity *pFoundSuit = NULL;
+          	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
+          	{
+          		if ( !pEnt || !FClassnameIs( pEnt, "item_suit" ) ) continue;
+          		pFoundSuit = pEnt;
+
+          		const char *szCurMdl = STRING( pEnt->GetModelName() );
+          		if ( !szCurMdl || Q_stricmp( szCurMdl, "models/combine_super_soldier.mdl" ) != 0 )
+          		{
+          			SolidType_t eSolid = pEnt->GetSolid();
+          			int iSolidFlags = pEnt->GetSolidFlags();
+          			int iColGroup = pEnt->GetCollisionGroup();
+
+          			bool bOldPrec = CBaseEntity::IsPrecacheAllowed();
+          			CBaseEntity::SetAllowPrecache( true );
+          			CBaseEntity::PrecacheModel( "models/combine_super_soldier.mdl" );
+          			CBaseEntity::SetAllowPrecache( bOldPrec );
+
+          			pEnt->SetModel( "models/combine_super_soldier.mdl" );
+          			pEnt->SetSolid( eSolid );
+          			pEnt->SetSolidFlags( iSolidFlags );
+          			pEnt->SetCollisionGroup( iColGroup );
+          			UTIL_SetSize( pEnt, Vector( -16.0f, -16.0f, 0.0f ), Vector( 16.0f, 16.0f, 72.0f ) );
+
+          			CBaseAnimating *pAnim = pEnt->GetBaseAnimating();
+          			if ( pAnim )
+          			{
+          				int iSeq = pAnim->LookupSequence( "Idle_Unarmed" );
+          				if ( iSeq < 0 ) iSeq = pAnim->LookupSequence( "idle_subtle" );
+          				if ( iSeq < 0 ) iSeq = pAnim->LookupSequence( "Idle1" );
+          				if ( iSeq < 0 ) iSeq = pAnim->SelectWeightedSequence( ACT_IDLE );
+          				if ( iSeq >= 0 )
+          				{
+          					pAnim->ResetSequence( iSeq );
+          					pAnim->SetCycle( 0.0f );
+          					__SUIT_PLAYBACK_CALL__
+          				}
+          				pAnim->SetBodygroup( 0, 0 );
+          			}
+          		}
+          	}
+
+          	if ( pFoundSuit && !pFoundSuit->IsEffectActive( EF_NODRAW ) )
+          	{
+          		if ( !g_hSCEliteSuitLight.Get() )
+          		{
+          			CBaseEntity *pL = CreateEntityByName( "light_dynamic" );
+          			if ( pL )
+          			{
+          				pL->SetAbsOrigin( pFoundSuit->GetAbsOrigin() + Vector( 0.0f, 0.0f, 46.0f ) );
+          				pL->KeyValue( "_light", "35 190 255 180" );
+          				pL->KeyValue( "distance", "110" );
+          				pL->KeyValue( "brightness", "1" );
+          				pL->KeyValue( "style", "0" );
+          				DispatchSpawn( pL );
+          				pL->Activate();
+          				pL->AcceptInput( "TurnOn", pFoundSuit, pFoundSuit, variant_t(), 0 );
+          				g_hSCEliteSuitLight = pL;
+          			}
+          		}
+          		else
+          		{
+          			g_hSCEliteSuitLight.Get()->SetAbsOrigin( pFoundSuit->GetAbsOrigin() + Vector( 0.0f, 0.0f, 46.0f ) );
+          		}
+          	}
+          	else
+          	{
+          		SC_RemoveEliteSuitLight();
+          	}
+          }
+
+          static void SC_SyncCampaignMode( CBasePlayer *pPlayer )
+          {
+          	g_bSCCampaignSynced = true;
+          	if ( !pPlayer || ( gpGlobals && gpGlobals->eLoadType == MapLoad_Background ) )
+          	{
+          		mod_sc_campaign_mode.SetValue( -1 );
+          		mod_super_combine.SetValue( 0 );
+          		return;
+          	}
+
+          	bool bSavedCombine = ( GlobalEntity_GetState( "sc_save_combine" ) == GLOBAL_ON );
+          	bool bSavedNormal  = ( GlobalEntity_GetState( "sc_save_normal" ) == GLOBAL_ON );
+
+          	if ( !bSavedCombine && !bSavedNormal && SC_HasAliveSummons() )
+          	{
+          		SC_SetGlobalState( "sc_save_combine", GLOBAL_ON );
+          		SC_SetGlobalState( "sc_save_normal", GLOBAL_OFF );
+          		bSavedCombine = true;
+          	}
+
+          	if ( bSavedCombine )
+          	{
+          		mod_sc_campaign_mode.SetValue( 2 );
+          		bool bHasSuit = pPlayer->IsSuitEquipped();
+          		mod_super_combine.SetValue( bHasSuit ? 1 : 0 );
+          		g_bSCEliteSuitNotified = bHasSuit;
+          		if ( !bHasSuit )
+          		{
+          			mod_sc_shield.SetValue( 0 );
+          			mod_sc_nvg.SetValue( 0 );
+          			SC_RemovePhysicalShield();
+          		}
+          		SC_UpdateEliteSuitDisplay( pPlayer );
+          	}
+          	else if ( bSavedNormal )
+          	{
+          		mod_sc_campaign_mode.SetValue( 1 );
+          		mod_super_combine.SetValue( 0 );
+          		mod_sc_shield.SetValue( 0 );
+          		mod_sc_nvg.SetValue( 0 );
+          		SC_RemovePhysicalShield();
+          		SC_RemoveEliteSuitLight();
+          	}
+          	else
+          	{
+          		mod_sc_campaign_mode.SetValue( 0 );
+          		mod_super_combine.SetValue( 0 );
+          		mod_sc_shield.SetValue( 0 );
+          		mod_sc_nvg.SetValue( 0 );
+          		SC_RemovePhysicalShield();
+          	}
+          }
+
           class CSCSummonServerSystem : public CAutoGameSystem
           {
           public:
@@ -2532,10 +2694,11 @@ jobs:
           		SC_ClearTrackingArrays();
           		SC_ClearEliteVMCache();
           		mod_sc_summon_count.SetValue( 0 );
+          		mod_sc_campaign_mode.SetValue( -1 );
+          		mod_sc_shield.SetValue( 0 );
           		if ( gpGlobals && gpGlobals->eLoadType == MapLoad_Background )
           		{
           			mod_super_combine.SetValue( 0 );
-          			mod_sc_shield.SetValue( 0 );
           			mod_sc_nvg.SetValue( 0 );
           			mod_infinite_armor.SetValue( 0 );
           			if ( cvar )
@@ -2548,10 +2711,12 @@ jobs:
           	virtual void OnRestore( void )
           	{
           		SC_ClearTrackingArrays();
+          		mod_sc_campaign_mode.SetValue( -1 );
           	}
           	virtual void LevelShutdownPreEntity( void )
           	{
           		g_bSCNeedSummonRescan = true;
+          		g_bSCCampaignSynced = false;
           	}
           };
           static CSCSummonServerSystem g_SCSummonServerSystem;
@@ -2565,11 +2730,53 @@ jobs:
           	{
           		SC_ResetSummonTimers();
           		g_bSCNeedSummonRescan = true;
+          		g_bSCCampaignSynced = false;
           	}
           	g_flSCLastServerTime = flNow;
 
           	if ( g_bSCNeedSummonRescan )
           		SC_RecoverRestoredSummons( pPlayer );
+
+          	if ( !g_bSCCampaignSynced )
+          		SC_SyncCampaignMode( pPlayer );
+
+          	int iMode = mod_sc_campaign_mode.GetInt();
+          	if ( iMode == 2 )
+          	{
+          		bool bHasSuit = pPlayer->IsSuitEquipped();
+          		if ( bHasSuit )
+          		{
+          			if ( !mod_super_combine.GetBool() )
+          			{
+          				mod_super_combine.SetValue( 1 );
+          				if ( !g_bSCEliteSuitNotified )
+          				{
+          					g_bSCEliteSuitNotified = true;
+          					if ( pPlayer->FlashlightIsOn() ) pPlayer->FlashlightTurnOff();
+          					enginesound->PrecacheSound( "items/suitchargeok1.wav", true );
+          					pPlayer->EmitSound( "items/suitchargeok1.wav" );
+          				}
+          			}
+          			if ( g_hSCEliteSuitLight.Get() ) SC_RemoveEliteSuitLight();
+          		}
+          		else
+          		{
+          			if ( mod_super_combine.GetBool() ) mod_super_combine.SetValue( 0 );
+          			if ( mod_sc_shield.GetBool() ) { mod_sc_shield.SetValue( 0 ); SC_RemovePhysicalShield(); }
+          			if ( mod_sc_nvg.GetBool() ) mod_sc_nvg.SetValue( 0 );
+          			if ( flNow >= g_flSCNextSuitCheck )
+          			{
+          				g_flSCNextSuitCheck = flNow + 0.50f;
+          				SC_UpdateEliteSuitDisplay( pPlayer );
+          			}
+          		}
+          	}
+          	else if ( iMode == 1 || iMode == 0 )
+          	{
+          		if ( mod_super_combine.GetBool() ) mod_super_combine.SetValue( 0 );
+          		if ( mod_sc_shield.GetBool() ) { mod_sc_shield.SetValue( 0 ); SC_RemovePhysicalShield(); }
+          		if ( mod_sc_nvg.GetBool() ) mod_sc_nvg.SetValue( 0 );
+          	}
 
           	if ( g_flSCShieldLastThink <= 0.0f || flNow < g_flSCShieldLastThink || ( flNow - g_flSCShieldLastThink ) > 1.0f )
           		g_flSCShieldLastThink = flNow;
@@ -2611,7 +2818,7 @@ jobs:
           			mod_sc_shield.SetValue( 0 );
           			mod_sc_nvg.SetValue( 0 );
           			SC_RemovePhysicalShield();
-          			SC_DissolveAllSummons( pPlayer, false );
+          			if ( iMode == 1 ) SC_DissolveAllSummons( pPlayer, false );
           		}
           	}
           	else
@@ -2627,7 +2834,7 @@ jobs:
           	}
           	SC_SyncPlayerEliteViewModel( pPlayer );
 
-          	if ( mod_super_combine.GetBool() || SC_HasAliveSummons() )
+          	if ( mod_super_combine.GetBool() || ( iMode != 1 && SC_HasAliveSummons() ) )
           	{
           		SC_UpdateGunshipBellyPerFrame( pPlayer );
           		if ( flNow >= g_flSCNextBellyScan )     { g_flSCNextBellyScan = flNow + 0.15f;     SC_UpdateGunshipBellyAI( pPlayer ); }
@@ -2719,23 +2926,47 @@ jobs:
           		Msg( "  Viewmodel ativo: %s\n", STRING( pPl->GetViewModel( 0 )->GetModelName() ) );
           }
 
-          CON_COMMAND( sc_toggle, "Liga ou desliga o Modo Super Combine" )
+          CON_COMMAND( sc_choose_mode, "Define permanentemente o modo deste save: normal ou combine" )
           {
           	CBasePlayer *pPlayer = UTIL_GetCommandClient();
           	if ( !pPlayer ) pPlayer = UTIL_PlayerByIndex( 1 );
-          	bool bNew = !mod_super_combine.GetBool();
-          	mod_super_combine.SetValue( bNew ? 1 : 0 );
-          	if ( bNew )
+          	if ( !pPlayer || ( gpGlobals && gpGlobals->eLoadType == MapLoad_Background ) ) return;
+
+          	if ( GlobalEntity_GetState( "sc_save_normal" ) == GLOBAL_ON || GlobalEntity_GetState( "sc_save_combine" ) == GLOBAL_ON )
           	{
-          		if ( pPlayer ) { if ( pPlayer->FlashlightIsOn() ) pPlayer->FlashlightTurnOff(); pPlayer->EmitSound( "HL2Player.FlashLightOn" ); }
+          		pPlayer->EmitSound( "buttons/button10.wav" );
+          		return;
           	}
-          	else
+          	if ( args.ArgC() < 2 ) return;
+
+          	const char *szChoice = args.Arg( 1 );
+          	if ( !Q_stricmp( szChoice, "normal" ) )
           	{
-          		mod_sc_shield.SetValue( 0 ); mod_sc_nvg.SetValue( 0 );
-          		SC_RemovePhysicalShield(); SC_DissolveAllSummons( pPlayer, false );
-          		if ( pPlayer ) pPlayer->EmitSound( "HL2Player.FlashLightOff" );
+          		SC_SetGlobalState( "sc_save_normal", GLOBAL_ON );
+          		SC_SetGlobalState( "sc_save_combine", GLOBAL_OFF );
+          		mod_sc_campaign_mode.SetValue( 1 );
+          		mod_super_combine.SetValue( 0 );
+          		mod_sc_shield.SetValue( 0 );
+          		mod_sc_nvg.SetValue( 0 );
+          		SC_RemovePhysicalShield();
+          		SC_RemoveEliteSuitLight();
+          		SC_SyncPlayerEliteViewModel( pPlayer );
+          		pPlayer->EmitSound( "UI/buttonclick.wav" );
           	}
-          	if ( pPlayer ) SC_SyncPlayerEliteViewModel( pPlayer );
+          	else if ( !Q_stricmp( szChoice, "combine" ) )
+          	{
+          		SC_SetGlobalState( "sc_save_combine", GLOBAL_ON );
+          		SC_SetGlobalState( "sc_save_normal", GLOBAL_OFF );
+          		mod_sc_campaign_mode.SetValue( 2 );
+          		bool bHasSuit = pPlayer->IsSuitEquipped();
+          		mod_super_combine.SetValue( bHasSuit ? 1 : 0 );
+          		g_bSCEliteSuitNotified = bHasSuit;
+          		if ( bHasSuit && pPlayer->FlashlightIsOn() ) pPlayer->FlashlightTurnOff();
+          		SC_UpdateEliteSuitDisplay( pPlayer );
+          		SC_SyncPlayerEliteViewModel( pPlayer );
+          		enginesound->PrecacheSound( "items/suitchargeok1.wav", true );
+          		pPlayer->EmitSound( bHasSuit ? "HL2Player.FlashLightOn" : "items/suitchargeok1.wav" );
+          	}
           }
 
           CON_COMMAND( sc_shield, "Liga ou desliga o Escudo Combine" )
@@ -2761,7 +2992,7 @@ jobs:
           	CBasePlayer *pPlayer = UTIL_GetCommandClient();
           	if ( !pPlayer ) pPlayer = UTIL_PlayerByIndex( 1 );
           	if ( !pPlayer ) return;
-          	if ( !SC_HasAliveSummons() ) { pPlayer->EmitSound( "buttons/button10.wav" ); return; }
+          	if ( mod_sc_campaign_mode.GetInt() == 1 || !mod_super_combine.GetBool() || !SC_HasAliveSummons() ) { pPlayer->EmitSound( "buttons/button10.wav" ); return; }
 
           	bool bOld = CBaseEntity::IsPrecacheAllowed(); CBaseEntity::SetAllowPrecache( true );
           	CBaseEntity::PrecacheModel( "sprites/laserbeam.vmt" ); CBaseEntity::PrecacheModel( "sprites/glow01.vmt" );
@@ -2859,12 +3090,12 @@ jobs:
           	SC_DissolveAllSummons( pPlayer, true );
           }
           """)
-          sc_server_impl = sc_server_impl.replace("__DISSOLVE_CALL__", dissolve_call).replace("__BLOCKS_LOS_CALL__", blocks_los_call).replace("__SC_CONCUSSIVE_DECL__", sc_concussive_decl)
-          if "CON_COMMAND( sc_toggle" not in pl_txt:
+          sc_server_impl = sc_server_impl.replace("__DISSOLVE_CALL__", dissolve_call).replace("__BLOCKS_LOS_CALL__", blocks_los_call).replace("__SC_CONCUSSIVE_DECL__", sc_concussive_decl).replace("__SUIT_PLAYBACK_CALL__", suit_playback_call)
+          if "CON_COMMAND( sc_choose_mode" not in pl_txt:
               pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/8 Server V14 ok.")
+          print("5/8 Server V15 ok.")
 
           # =====================================================================
           # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
@@ -3247,12 +3478,14 @@ jobs:
           print("7/8 HUD azul-ciano ok.")
 
           # =====================================================================
-          # 7) CLIENTE: MOD MENU (SEM ARCHIVE) + SUPER COMBINE + BRACOS 3D ELITE (V14)
+          # 7) CLIENTE: MOD MENU + ESCOLHA POR SAVE + BOTOES DINAMICOS (SEM BINOCOVERLAY) (V15)
           # =====================================================================
           found_touch_texs = []
+          touch_cpp_txt = ""
           for tf in glob.glob("**/touch.cpp", recursive=True):
               with open(tf, "r", encoding="utf-8", errors="ignore") as f:
-                  found_touch_texs = list(dict.fromkeys(re.findall(r'"(vgui/touch/[^"]+)"', f.read())))
+                  touch_cpp_txt = f.read()
+                  found_touch_texs = list(dict.fromkeys(re.findall(r'"(vgui/touch/[^"]+)"', touch_cpp_txt)))
               break
           def pick_tex(prefs, fallback="vgui/touch/menu"):
               for pref in prefs:
@@ -3261,12 +3494,17 @@ jobs:
               return found_touch_texs[0] if found_touch_texs else fallback
 
           tex_mod_menu = pick_tex(["menu", "console", "edit"])
-          tex_sc_mode  = pick_tex(["suit", "zoom", "use", "flashlight", "menu"])
           tex_shield   = pick_tex(["crouch", "reload", "use", "edit", "menu"])
           tex_summon   = pick_tex(["show_weapons", "weapons", "squad", "jump", "menu"])
           tex_order    = pick_tex(["squad", "use", "zoom", "attack2", "jump", "menu"])
 
-          has_get_overlay = os.path.exists("game/client/iviewrender.h") and ("GetScreenOverlayMaterial" in open("game/client/iviewrender.h", "r", encoding="utf-8", errors="ignore").read())
+          if '"touch_hide"' in touch_cpp_txt and '"touch_show"' in touch_cpp_txt:
+              touch_hide_cmd, touch_show_cmd = "touch_hide", "touch_show"
+          elif '"touch_hidebutton"' in touch_cpp_txt and '"touch_showbutton"' in touch_cpp_txt:
+              touch_hide_cmd, touch_show_cmd = "touch_hidebutton", "touch_showbutton"
+          else:
+              touch_hide_cmd, touch_show_cmd = "", ""
+          print(f"7.5/8 Touch hide/show detectado: hide='{touch_hide_cmd}', show='{touch_show_cmd}'")
 
           cm_path = "game/client/hl2/clientmode_hlnormal.cpp"
           with open(cm_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -3567,11 +3805,98 @@ jobs:
               	}
               };
 
+              static float g_flSCCampaignAskBlockUntil = 0.0f;
+
+              class CSCCampaignModeFrame : public vgui::Frame
+              {
+              	DECLARE_CLASS_SIMPLE( CSCCampaignModeFrame, vgui::Frame );
+              public:
+              	vgui::Label *m_pLblInfo, *m_pLblHint;
+              	CModToggleButton *m_pBtnNormal, *m_pBtnCombine;
+              	vgui::HFont m_hBtnFont, m_hInfoFont;
+              	CSCCampaignModeFrame( vgui::VPANEL parent ) : BaseClass( NULL, "SCCampaignModeFrame" ), m_hBtnFont( vgui::INVALID_FONT ), m_hInfoFont( vgui::INVALID_FONT )
+              	{
+              		SetParent( parent ); SetTitle( "MODO DA CAMPANHA (SAVE)", true ); SetSizeable( false ); SetMoveable( false );
+              		SetCloseButtonVisible( false ); SetMinimizeButtonVisible( false ); SetMaximizeButtonVisible( false ); SetMenuButtonVisible( false );
+              		SetDeleteSelfOnClose( false ); SetProportional( false ); SetScheme( "ClientScheme" );
+              		m_pLblInfo    = new vgui::Label( this, "LblInfo", "Escolha o modo permanente para este save:" );
+              		m_pLblHint    = new vgui::Label( this, "LblHint", "Super Combine ativa ao vestir o Traje Elite no laboratorio." );
+              		m_pLblInfo->SetContentAlignment( vgui::Label::a_center );
+              		m_pLblHint->SetContentAlignment( vgui::Label::a_center );
+              		m_pBtnNormal  = new CModToggleButton( this, "BtnNormal",  "GORDON FREEMAN (Normal)",     this, "pick_normal",  Color( 205, 118, 22, 242 ) );
+              		m_pBtnCombine = new CModToggleButton( this, "BtnCombine", "SUPER COMBINE (Traje Elite)", this, "pick_combine", Color( 16, 132, 220, 242 ) );
+              		m_pBtnNormal->m_bActive = true;
+              		m_pBtnCombine->m_bActive = true;
+              		SetVisible( false ); SetMouseInputEnabled( false ); SetKeyBoardInputEnabled( false );
+              	}
+              	virtual void ApplySchemeSettings( vgui::IScheme *pScheme )
+              	{
+              		BaseClass::ApplySchemeSettings( pScheme ); SetBgColor( Color( 10, 16, 26, 244 ) );
+              		m_hBtnFont = pScheme->GetFont( "Trebuchet24", true );
+              		if ( !m_hBtnFont ) m_hBtnFont = pScheme->GetFont( "HudHintTextLarge", true );
+              		if ( !m_hBtnFont ) m_hBtnFont = pScheme->GetFont( "DefaultLarge", true );
+              		if ( !m_hBtnFont ) m_hBtnFont = pScheme->GetFont( "Default", true );
+              		m_hInfoFont = pScheme->GetFont( "HudHintTextSmall", true );
+              		if ( !m_hInfoFont ) m_hInfoFont = pScheme->GetFont( "Default", true );
+              		if ( m_hBtnFont ) { m_pBtnNormal->SetFont( m_hBtnFont ); m_pBtnCombine->SetFont( m_hBtnFont ); }
+              		if ( m_hInfoFont ) { m_pLblInfo->SetFont( m_hInfoFont ); m_pLblHint->SetFont( m_hInfoFont ); }
+              		m_pLblInfo->SetFgColor( Color( 230, 242, 255, 255 ) );
+              		m_pLblHint->SetFgColor( Color( 145, 215, 245, 235 ) );
+              	}
+              	virtual void PaintBackground( void )
+              	{
+              		int w, h; GetSize( w, h );
+              		vgui::surface()->DrawSetColor( Color( 10, 16, 26, 244 ) ); vgui::surface()->DrawFilledRect( 0, 0, w, h );
+              		vgui::surface()->DrawSetColor( Color( 0, 215, 255, 240 ) ); vgui::surface()->DrawOutlinedRect( 0, 0, w, h ); vgui::surface()->DrawOutlinedRect( 1, 1, w - 1, h - 1 );
+              	}
+              	void UpdateLayout( void )
+              	{
+              		int sw, sh; vgui::surface()->GetScreenSize( sw, sh );
+              		int fw = clamp( (int)( sh * 0.96f ), 360, sw - 36 ), fh = clamp( (int)( sh * 0.66f ), 250, sh - 36 );
+              		SetBounds( ( sw - fw ) / 2, ( sh - fh ) / 2, fw, fh );
+              		int padX = clamp( fw / 16, 14, 34 );
+              		int topY = clamp( fh / 7, 34, 52 );
+              		int lblH = clamp( fh / 9, 22, 34 );
+              		int gapY = clamp( fh / 22, 8, 16 );
+              		int btnW = fw - padX * 2;
+              		int btnH = clamp( ( fh - topY - ( lblH * 2 ) - ( gapY * 4 ) ) / 2, 42, 92 );
+              		m_pLblInfo->SetBounds( padX, topY, btnW, lblH );
+              		m_pBtnNormal->SetBounds( padX, topY + lblH + gapY, btnW, btnH );
+              		m_pBtnCombine->SetBounds( padX, topY + lblH + gapY + btnH + gapY, btnW, btnH );
+              		m_pLblHint->SetBounds( padX, topY + lblH + gapY + ( btnH + gapY ) * 2, btnW, lblH );
+              	}
+              	void OpenMenu( void ) { UpdateLayout(); MakePopup(); SetMouseInputEnabled( true ); SetKeyBoardInputEnabled( false ); Activate(); }
+              	void CloseMenu( void ) { SetVisible( false ); SetMouseInputEnabled( false ); SetKeyBoardInputEnabled( false ); }
+              	virtual void OnCommand( const char *command )
+              	{
+              		if ( !Q_stricmp( command, "pick_normal" ) )
+              		{
+              			g_flSCCampaignAskBlockUntil = gpGlobals->curtime + 1.5f;
+              			engine->ClientCmd_Unrestricted( "sc_choose_mode normal\n" );
+              			vgui::surface()->PlaySound( "UI/buttonclick.wav" );
+              			CloseMenu();
+              			return;
+              		}
+              		if ( !Q_stricmp( command, "pick_combine" ) )
+              		{
+              			g_flSCCampaignAskBlockUntil = gpGlobals->curtime + 1.5f;
+              			engine->ClientCmd_Unrestricted( "sc_choose_mode combine\n" );
+              			vgui::surface()->PlaySound( "UI/buttonclick.wav" );
+              			CloseMenu();
+              			return;
+              		}
+              		BaseClass::OnCommand( command );
+              	}
+              };
+
               static CModMenuFrame *g_pModMenuFrame = NULL;
               static CSCSummonMenuFrame *g_pSCSummonFrame = NULL;
+              static CSCCampaignModeFrame *g_pSCCampaignFrame = NULL;
               static CSCOverlayPanel *g_pSCOverlay = NULL;
-              static bool g_bAllTouchBtnsChecked = false, g_bSCVisorApplied = false, g_bSCArmMatApplied = false, g_bSCArmOrigSaved = false;
-              static bool g_bModMenuBootResetDone = false, g_bWasInActiveMap = false;
+              static bool g_bAllTouchBtnsChecked = false, g_bSCArmMatApplied = false, g_bSCArmOrigSaved = false;
+              static bool g_bModMenuBootResetDone = false, g_bWasInActiveMap = false, g_bIsBgMap = true;
+              static float g_flSCLevelReadyTime = 0.0f;
+              static int g_iSCCombineBtnsVis = -1;
 
               static void SC_ResetModMenuCvars( bool bWriteConfig )
               {
@@ -3593,6 +3918,7 @@ jobs:
               static float g_flOrigHandColor[3] = { 1, 1, 1 }, g_flOrigHandEnv[3] = { 1, 1, 1 };
               static ConVar mod_sc_btns_v1( "mod_sc_btns_v1", "0", FCVAR_ARCHIVE, "Criacao unica dos botoes" );
               static ConVar mod_sc_order_btn_v1( "mod_sc_order_btn_v1", "0", FCVAR_ARCHIVE, "Criacao unica do botao de ordem" );
+              static ConVar mod_sc_btns_v15( "mod_sc_btns_v15", "0", FCVAR_ARCHIVE, "Migracao V15 sem botao sc_toggle" );
 
               static void SC_ApplyCombineArmMaterial( bool bEnable )
               {
@@ -3616,17 +3942,6 @@ jobs:
               		if ( bFE && pE ) pE->SetVecValue( g_flOrigHandEnv[0], g_flOrigHandEnv[1], g_flOrigHandEnv[2] );
               		g_bSCArmMatApplied = false;
               	}
-              }
-
-              static void SC_UpdateVisorOverlay( bool bEnable )
-              {
-              	if ( !view || !materials ) return;
-              	if ( bEnable )
-              	{
-              		IMaterial *pVisor = materials->FindMaterial( "effects/combine_binocoverlay", TEXTURE_GROUP_CLIENT_EFFECTS, false );
-              		if ( pVisor && !pVisor->IsErrorMaterial() ) { __VISOR_APPLY_CHECK__ view->SetScreenOverlayMaterial( pVisor ); g_bSCVisorApplied = true; }
-              	}
-              	else if ( g_bSCVisorApplied ) { view->SetScreenOverlayMaterial( NULL ); g_bSCVisorApplied = false; }
               }
 
               static void SC_UpdateNightVisionLights( void )
@@ -3690,18 +4005,54 @@ jobs:
               	engine->ClientCmd_Unrestricted( "host_writeconfig\n" );
               }
 
+              static void SC_RemoveLegacyToggleButton( void )
+              {
+              	for ( int i = 0; i < 10; i++ )
+              		engine->ClientCmd_Unrestricted( "touch_removebutton sc_toggle\n" );
+              }
+
+              static void SC_SyncCombineTouchButtons( bool bShowCombine )
+              {
+              	int iWant = bShowCombine ? 1 : 0;
+              	if ( g_iSCCombineBtnsVis == iWant ) return;
+              	g_iSCCombineBtnsVis = iWant;
+
+              	const char *szHide = "__TOUCH_HIDE_CMD__";
+              	const char *szShow = "__TOUCH_SHOW_CMD__";
+              	if ( szHide[0] && szShow[0] )
+              	{
+              		const char *szCmd = bShowCombine ? szShow : szHide;
+              		char szBuf[256];
+              		Q_snprintf( szBuf, sizeof(szBuf), "%s sc_shield\n%s sc_summon_menu\n%s sc_order\n", szCmd, szCmd, szCmd );
+              		engine->ClientCmd_Unrestricted( szBuf );
+              	}
+              	else
+              	{
+              		static const char *s_szScBtns[3] = { "sc_shield", "sc_summon_menu", "sc_order" };
+              		for ( int b = 0; b < 3; b++ )
+              			for ( int i = 0; i < 6; i++ ) { char szRem[96]; Q_snprintf( szRem, sizeof(szRem), "touch_removebutton %s\n", s_szScBtns[b] ); engine->ClientCmd_Unrestricted( szRem ); }
+              		if ( bShowCombine )
+              		{
+              			engine->ClientCmd_Unrestricted( "touch_addbutton sc_shield \"__TEX_SHIELD__\" \"sc_shield\" 0.65 0.015 0.71 0.125 0 235 215 240\n" );
+              			engine->ClientCmd_Unrestricted( "touch_addbutton sc_summon_menu \"__TEX_SUMMON__\" \"sc_summon_menu\" 0.33 0.015 0.39 0.125 130 140 255 240\n" );
+              			engine->ClientCmd_Unrestricted( "touch_addbutton sc_order \"__TEX_ORDER__\" \"sc_order\" 0.26 0.015 0.32 0.125 0 225 255 240\n" );
+              		}
+              	}
+              }
+
               static void SC_ResetAndCreateAllButtons( void )
               {
               	static const char *s_szBtns[5] = { "mod_menu", "sc_toggle", "sc_shield", "sc_summon_menu", "sc_order" };
               	for ( int b = 0; b < 5; b++ )
               		for ( int i = 0; i < 10; i++ ) { char szRem[96]; Q_snprintf( szRem, sizeof(szRem), "touch_removebutton %s\n", s_szBtns[b] ); engine->ClientCmd_Unrestricted( szRem ); }
               	engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__TEX_MOD_MENU__\" \"mod_menu\" 0.51 0.015 0.57 0.125 0 195 255 230\n" );
-              	engine->ClientCmd_Unrestricted( "touch_addbutton sc_toggle \"__TEX_SC_MODE__\" \"sc_toggle\" 0.58 0.015 0.64 0.125 60 155 255 240\n" );
               	engine->ClientCmd_Unrestricted( "touch_addbutton sc_shield \"__TEX_SHIELD__\" \"sc_shield\" 0.65 0.015 0.71 0.125 0 235 215 240\n" );
               	engine->ClientCmd_Unrestricted( "touch_addbutton sc_summon_menu \"__TEX_SUMMON__\" \"sc_summon_menu\" 0.33 0.015 0.39 0.125 130 140 255 240\n" );
               	engine->ClientCmd_Unrestricted( "touch_addbutton sc_order \"__TEX_ORDER__\" \"sc_order\" 0.26 0.015 0.32 0.125 0 225 255 240\n" );
-              	mod_sc_btns_v1.SetValue( 1 ); mod_sc_order_btn_v1.SetValue( 1 );
+              	mod_sc_btns_v1.SetValue( 1 ); mod_sc_order_btn_v1.SetValue( 1 ); mod_sc_btns_v15.SetValue( 1 );
               	SC_SaveTouchConfig();
+              	g_iSCCombineBtnsVis = -1;
+              	SC_SyncCombineTouchButtons( SC_GetCvarBool( "mod_super_combine" ) );
               }
 
               static void SC_EnsureAllTouchButtons( void )
@@ -3710,8 +4061,13 @@ jobs:
               	g_bAllTouchBtnsChecked = true;
               	if ( !mod_sc_btns_v1.GetBool() ) { SC_ResetAndCreateAllButtons(); return; }
               	bool bAny = false;
+              	if ( !mod_sc_btns_v15.GetBool() || SC_ButtonExistsInTouchCfg( "sc_toggle" ) )
+              	{
+              		SC_RemoveLegacyToggleButton();
+              		mod_sc_btns_v15.SetValue( 1 );
+              		bAny = true;
+              	}
               	if ( !SC_ButtonExistsInTouchCfg( "mod_menu" ) )       { engine->ClientCmd_Unrestricted( "touch_addbutton mod_menu \"__TEX_MOD_MENU__\" \"mod_menu\" 0.51 0.015 0.57 0.125 0 195 255 230\n" ); bAny = true; }
-              	if ( !SC_ButtonExistsInTouchCfg( "sc_toggle" ) )      { engine->ClientCmd_Unrestricted( "touch_addbutton sc_toggle \"__TEX_SC_MODE__\" \"sc_toggle\" 0.58 0.015 0.64 0.125 60 155 255 240\n" ); bAny = true; }
               	if ( !SC_ButtonExistsInTouchCfg( "sc_shield" ) )      { engine->ClientCmd_Unrestricted( "touch_addbutton sc_shield \"__TEX_SHIELD__\" \"sc_shield\" 0.65 0.015 0.71 0.125 0 235 215 240\n" ); bAny = true; }
               	if ( !SC_ButtonExistsInTouchCfg( "sc_summon_menu" ) ) { engine->ClientCmd_Unrestricted( "touch_addbutton sc_summon_menu \"__TEX_SUMMON__\" \"sc_summon_menu\" 0.33 0.015 0.39 0.125 130 140 255 240\n" ); bAny = true; }
               	if ( !mod_sc_order_btn_v1.GetBool() || !SC_ButtonExistsInTouchCfg( "sc_order" ) )
@@ -3722,7 +4078,7 @@ jobs:
               	if ( bAny ) SC_SaveTouchConfig();
               }
 
-              CON_COMMAND( sc_resetbtns, "Recria os 5 botoes sem duplicatas" ) { SC_ResetAndCreateAllButtons(); }
+              CON_COMMAND( sc_resetbtns, "Recria os 4 botoes (sem sc_toggle) sem duplicatas" ) { SC_ResetAndCreateAllButtons(); }
               CON_COMMAND( mod_menu, "Abre ou fecha o Mod Menu" )
               {
               	if ( !g_pModMenuFrame ) g_pModMenuFrame = new CModMenuFrame( enginevgui->GetPanel( PANEL_CLIENTDLL ) );
@@ -3743,26 +4099,32 @@ jobs:
               	{
               		SC_ClearEliteVMCache();
               		SC_EnsureAllTouchButtons();
+              		g_iSCCombineBtnsVis = -1;
+              		g_flSCLevelReadyTime = gpGlobals->curtime + 0.45f;
+              		g_flSCCampaignAskBlockUntil = 0.0f;
               		if ( !g_pSCOverlay ) g_pSCOverlay = new CSCOverlayPanel( enginevgui->GetPanel( PANEL_CLIENTDLL ) );
               		const char *szLvl = engine ? engine->GetLevelName() : NULL;
-              		bool bIsBg = ( szLvl && Q_stristr( szLvl, "background" ) != NULL );
+              		g_bIsBgMap = ( !szLvl || !szLvl[0] || Q_stristr( szLvl, "background" ) != NULL );
               		if ( !g_bModMenuBootResetDone )
               		{
               			g_bModMenuBootResetDone = true;
               			SC_ResetModMenuCvars( true );
               		}
-              		else if ( bIsBg && g_bWasInActiveMap )
+              		else if ( g_bIsBgMap && g_bWasInActiveMap )
               		{
               			SC_ResetModMenuCvars( false );
               		}
-              		g_bWasInActiveMap = !bIsBg;
+              		g_bWasInActiveMap = !g_bIsBgMap;
+              		if ( g_bIsBgMap ) SC_SyncCombineTouchButtons( false );
               	}
               	virtual void LevelShutdownPreEntity( void )
               	{
               		if ( g_pModMenuFrame && g_pModMenuFrame->IsVisible() ) g_pModMenuFrame->CloseMenu();
               		if ( g_pSCSummonFrame && g_pSCSummonFrame->IsVisible() ) g_pSCSummonFrame->CloseMenu();
+              		if ( g_pSCCampaignFrame && g_pSCCampaignFrame->IsVisible() ) g_pSCCampaignFrame->CloseMenu();
               		if ( g_pSCOverlay ) g_pSCOverlay->SetVisible( false );
-              		SC_UpdateVisorOverlay( false ); SC_ApplyCombineArmMaterial( false );
+              		SC_ApplyCombineArmMaterial( false );
+              		g_iSCCombineBtnsVis = -1;
               	}
               	virtual void Update( float frametime )
               	{
@@ -3770,8 +4132,29 @@ jobs:
               		{
               			g_bWasInActiveMap = false;
               			SC_ResetModMenuCvars( false );
+              			SC_SyncCombineTouchButtons( false );
               		}
-              		bool bSuper = SC_GetCvarBool( "mod_super_combine" );
+
+              		bool bInPlay = ( !g_bIsBgMap && engine && engine->IsConnected() && engine->IsInGame() );
+              		int iCampMode = SC_GetCvarInt( "mod_sc_campaign_mode" );
+
+              		if ( bInPlay && iCampMode == 0 && gpGlobals->curtime >= g_flSCLevelReadyTime && gpGlobals->curtime >= g_flSCCampaignAskBlockUntil )
+              		{
+              			bool bOtherOpen = ( g_pModMenuFrame && g_pModMenuFrame->IsVisible() ) || ( g_pSCSummonFrame && g_pSCSummonFrame->IsVisible() );
+              			if ( !bOtherOpen )
+              			{
+              				if ( !g_pSCCampaignFrame ) g_pSCCampaignFrame = new CSCCampaignModeFrame( enginevgui->GetPanel( PANEL_CLIENTDLL ) );
+              				if ( !g_pSCCampaignFrame->IsVisible() ) g_pSCCampaignFrame->OpenMenu();
+              			}
+              		}
+              		else if ( ( !bInPlay || iCampMode != 0 ) && g_pSCCampaignFrame && g_pSCCampaignFrame->IsVisible() )
+              		{
+              			g_pSCCampaignFrame->CloseMenu();
+              		}
+
+              		bool bSuper = bInPlay && SC_GetCvarBool( "mod_super_combine" );
+              		SC_SyncCombineTouchButtons( bSuper );
+
               		bool bNvg = bSuper && SC_GetCvarBool( "mod_sc_nvg" );
               		bool bShield = bSuper && SC_GetCvarBool( "mod_sc_shield" );
               		bool bDepleted = bSuper && SC_GetCvarBool( "mod_sc_shield_depleted" );
@@ -3790,7 +4173,7 @@ jobs:
               					bUsingElite3DVM = true;
               			}
               		}
-              		SC_UpdateVisorOverlay( bSuper ); SC_ApplyCombineArmMaterial( bSuper && !bUsingElite3DVM );
+              		SC_ApplyCombineArmMaterial( bSuper && !bUsingElite3DVM );
               		if ( bNvg ) SC_UpdateNightVisionLights();
               		if ( !bSuper && g_pSCSummonFrame && g_pSCSummonFrame->IsVisible() ) g_pSCSummonFrame->CloseMenu();
               		if ( g_pSCOverlay && g_pSCOverlay->IsVisible() != bShowOverlay ) g_pSCOverlay->SetVisible( bShowOverlay );
@@ -3798,12 +4181,11 @@ jobs:
               };
               static CModMenuGameSystem g_ModMenuGameSystem;
               """)
-              visor_check = "if ( view->GetScreenOverlayMaterial() != pVisor )" if has_get_overlay else "if ( !g_bSCVisorApplied )"
               client_all_code = (
                   client_all_code
-                  .replace("__VISOR_APPLY_CHECK__", visor_check)
+                  .replace("__TOUCH_HIDE_CMD__", touch_hide_cmd)
+                  .replace("__TOUCH_SHOW_CMD__", touch_show_cmd)
                   .replace("__TEX_MOD_MENU__", tex_mod_menu)
-                  .replace("__TEX_SC_MODE__", tex_sc_mode)
                   .replace("__TEX_SHIELD__", tex_shield)
                   .replace("__TEX_SUMMON__", tex_summon)
                   .replace("__TEX_ORDER__", tex_order)
@@ -3811,7 +4193,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("8/8 Cliente V14 ok.")
+          print("8/8 Cliente V15 ok.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -3838,9 +4220,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V14)
+      - name: Salvar libserver.so e libclient.so (Super Combine V15)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v14-${{ inputs.arch }}
+          name: hl2-super-combine-v15-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
