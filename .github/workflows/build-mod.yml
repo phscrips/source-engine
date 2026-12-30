@@ -29,7 +29,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
           rm ndk.zip
 
-      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V12 (Reset Menu + Persistencia Invocacoes)
+      - name: Configurar NDK r19c e aplicar Mod Menu + Super Combine V13 (Bracos 3D Elite Viewmodels)
         run: |
           BIN_DIR="$HOME/android-ndk-r19c/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for tool in "$BIN_DIR"/*-linux-android*-clang "$BIN_DIR"/*-linux-android*-clang++; do
@@ -484,9 +484,253 @@ jobs:
               with open(wep_h_path, "w", encoding="utf-8") as f:
                   f.write(wep_h)
 
+          has_studiohdr2_szname = False
+          for sp in glob.glob("**/studio.h", recursive=True):
+              with open(sp, "r", encoding="utf-8", errors="ignore") as sf:
+                  stxt = sf.read()
+                  if "studiohdr2index" in stxt and re.search(r'struct\s+studiohdr2_t[\s\S]*?int\s+sznameindex\s*;', stxt):
+                      has_studiohdr2_szname = True
+                      break
+
           wep_cpp_path = "game/shared/basecombatweapon_shared.cpp"
           with open(wep_cpp_path, "r", encoding="utf-8", errors="ignore") as f:
               wep_cpp = f.read()
+
+          wep_req_incs = ('#include "filesystem.h"', '#include "utlbuffer.h"', '#include "studio.h"')
+          miss_wep_inc = [inc for inc in wep_req_incs if inc not in wep_cpp]
+          if miss_wep_inc:
+              inc_w = "\n".join(miss_wep_inc) + "\n"
+              wep_cpp = wep_cpp.replace('#include "tier0/memdbgon.h"', inc_w + '#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in wep_cpp else inc_w + wep_cpp
+
+          if "SC_ResolveEliteViewModel" not in wep_cpp:
+              hdr2_patch_line = (
+                  'if ( pHdr->studiohdr2index > 0 && pHdr->studiohdr2index + (int)sizeof(studiohdr2_t) <= buf.TellPut() ) '
+                  '{ studiohdr2_t *pHdr2 = (studiohdr2_t *)( (unsigned char *)pHdr + pHdr->studiohdr2index ); if ( pHdr2->sznameindex != 0 ) { pHdr2->sznameindex = 0; bNeedPatch = true; } }'
+                  if has_studiohdr2_szname else ''
+              )
+              elite_vm_code = textwrap.dedent(r"""
+              #ifdef GAME_DLL
+              extern ConVar mod_super_combine;
+              ConVar mod_sc_elite_arms( "mod_sc_elite_arms", "1", FCVAR_REPLICATED, "Usa viewmodels 3D em models/weapons/sc_elite/ no Modo Super Combine" );
+              #endif
+
+              #define SC_ELITE_VM_CACHE_SIZE 32
+              struct SCEliteVMCacheEntry_t
+              {
+              	char szOrig[128];
+              	char szElite[128];
+              	bool bExists;
+              	bool bPrecached;
+              };
+              static SCEliteVMCacheEntry_t g_SCEliteVMCache[SC_ELITE_VM_CACHE_SIZE];
+              static int g_iSCEliteVMCacheCount = 0;
+
+              static bool SC_IsEliteArmsEnabled( void )
+              {
+              #ifdef GAME_DLL
+              	return mod_super_combine.GetBool() && mod_sc_elite_arms.GetBool();
+              #else
+              	static ConVar *s_pSC = NULL, *s_pEA = NULL;
+              	if ( !s_pSC && cvar ) s_pSC = cvar->FindVar( "mod_super_combine" );
+              	if ( !s_pEA && cvar ) s_pEA = cvar->FindVar( "mod_sc_elite_arms" );
+              	return s_pSC && s_pSC->GetBool() && ( !s_pEA || s_pEA->GetBool() );
+              #endif
+              }
+
+              static const char *SC_ExtractFileName( const char *szPath )
+              {
+              	if ( !szPath ) return "";
+              	const char *pSlash = strrchr( szPath, '/' );
+              	const char *pBack  = strrchr( szPath, '\\' );
+              	const char *pBest  = ( pSlash > pBack ) ? pSlash : pBack;
+              	return pBest ? ( pBest + 1 ) : szPath;
+              }
+
+              static bool SC_BuildEliteVMPath( const char *szOrigVM, char *szOutPath, int nOutSize, char *szOutFile, int nFileSize )
+              {
+              	if ( !szOrigVM || !szOrigVM[0] ) return false;
+              	if ( Q_stristr( szOrigVM, "sc_elite" ) != NULL ) return false;
+              	const char *szFile = SC_ExtractFileName( szOrigVM );
+              	if ( !szFile || !szFile[0] || !Q_stristr( szFile, ".mdl" ) ) return false;
+              	Q_strncpy( szOutFile, szFile, nFileSize );
+              	Q_snprintf( szOutPath, nOutSize, "models/weapons/sc_elite/%s", szFile );
+              	return true;
+              }
+
+              static bool SC_EliteVMFilesExist( const char *szEliteMdlPath )
+              {
+              	if ( !filesystem || !szEliteMdlPath || !szEliteMdlPath[0] ) return false;
+              	if ( !filesystem->FileExists( szEliteMdlPath, "GAME" ) ) return false;
+              	char szVvd[160];
+              	Q_strncpy( szVvd, szEliteMdlPath, sizeof( szVvd ) );
+              	char *pExt = Q_stristr( szVvd, ".mdl" );
+              	if ( pExt )
+              	{
+              		Q_strncpy( pExt, ".vvd", sizeof( szVvd ) - (int)( pExt - szVvd ) );
+              		if ( !filesystem->FileExists( szVvd, "GAME" ) ) return false;
+              	}
+              	return true;
+              }
+
+              #ifdef GAME_DLL
+              static void SC_PatchEliteMDLHeaderIfNeeded( const char *szEliteMdlPath, const char *szFileName )
+              {
+              	if ( !filesystem || !szEliteMdlPath || !szFileName ) return;
+              	CUtlBuffer buf( 0, 0, 0 );
+              	if ( !filesystem->ReadFile( szEliteMdlPath, "GAME", buf ) ) return;
+              	if ( buf.TellPut() < (int)sizeof( studiohdr_t ) ) return;
+
+              	studiohdr_t *pHdr = (studiohdr_t *)buf.Base();
+              	if ( !pHdr || pHdr->id != 0x54534449 ) return;
+
+              	char szExpected[64];
+              	Q_snprintf( szExpected, sizeof( szExpected ), "weapons/sc_elite/%s", szFileName );
+
+              	bool bNeedPatch = ( Q_stricmp( pHdr->name, szExpected ) != 0 );
+              	__HDR2_PATCH_LINE__
+
+              	if ( bNeedPatch )
+              	{
+              		memset( pHdr->name, 0, sizeof( pHdr->name ) );
+              		Q_strncpy( pHdr->name, szExpected, sizeof( pHdr->name ) );
+              		filesystem->CreateDirHierarchy( "models/weapons/sc_elite", "MOD" );
+              		filesystem->WriteFile( szEliteMdlPath, "MOD", buf );
+              	}
+              }
+              #endif
+
+              void SC_ClearEliteVMCache( void )
+              {
+              	g_iSCEliteVMCacheCount = 0;
+              }
+
+              const char *SC_ResolveEliteViewModel( const char *szOrigVM )
+              {
+              	if ( !szOrigVM || !szOrigVM[0] || !SC_IsEliteArmsEnabled() )
+              		return szOrigVM;
+              	if ( Q_stristr( szOrigVM, "sc_elite" ) != NULL )
+              		return szOrigVM;
+
+              	for ( int i = 0; i < g_iSCEliteVMCacheCount; i++ )
+              	{
+              		if ( !Q_stricmp( g_SCEliteVMCache[i].szOrig, szOrigVM ) )
+              		{
+              			if ( !g_SCEliteVMCache[i].bExists ) return szOrigVM;
+              #ifdef GAME_DLL
+              			if ( !g_SCEliteVMCache[i].bPrecached )
+              			{
+              				bool bOld = CBaseEntity::IsPrecacheAllowed();
+              				CBaseEntity::SetAllowPrecache( true );
+              				CBaseEntity::PrecacheModel( g_SCEliteVMCache[i].szElite );
+              				CBaseEntity::SetAllowPrecache( bOld );
+              				g_SCEliteVMCache[i].bPrecached = true;
+              			}
+              #endif
+              			return g_SCEliteVMCache[i].szElite;
+              		}
+              	}
+
+              	char szElite[128], szFile[64];
+              	if ( !SC_BuildEliteVMPath( szOrigVM, szElite, sizeof( szElite ), szFile, sizeof( szFile ) ) )
+              		return szOrigVM;
+
+              	bool bExists = SC_EliteVMFilesExist( szElite );
+              	bool bPrecached = false;
+              #ifdef GAME_DLL
+              	if ( bExists )
+              	{
+              		SC_PatchEliteMDLHeaderIfNeeded( szElite, szFile );
+              		bool bOld = CBaseEntity::IsPrecacheAllowed();
+              		CBaseEntity::SetAllowPrecache( true );
+              		CBaseEntity::PrecacheModel( szElite );
+              		CBaseEntity::SetAllowPrecache( bOld );
+              		bPrecached = true;
+              	}
+              #endif
+              	if ( g_iSCEliteVMCacheCount < SC_ELITE_VM_CACHE_SIZE )
+              	{
+              		SCEliteVMCacheEntry_t &e = g_SCEliteVMCache[g_iSCEliteVMCacheCount++];
+              		Q_strncpy( e.szOrig, szOrigVM, sizeof( e.szOrig ) );
+              		Q_strncpy( e.szElite, szElite, sizeof( e.szElite ) );
+              		e.bExists = bExists;
+              		e.bPrecached = bPrecached;
+              		return bExists ? e.szElite : szOrigVM;
+              	}
+              	return szOrigVM;
+              }
+
+              #ifdef GAME_DLL
+              void SC_PrecacheAllEliteViewModels( void )
+              {
+              	SC_ClearEliteVMCache();
+              	if ( !filesystem ) return;
+              	static const char *s_szKnownVMs[] = {
+              		"models/weapons/v_irifle.mdl",
+              		"models/weapons/v_smg1.mdl",
+              		"models/weapons/v_pistol.mdl",
+              		"models/weapons/v_357.mdl",
+              		"models/weapons/v_shotgun.mdl",
+              		"models/weapons/v_crossbow.mdl",
+              		"models/weapons/v_rpg.mdl",
+              		"models/weapons/v_grenade.mdl",
+              		"models/weapons/v_crowbar.mdl",
+              		"models/weapons/v_stunbaton.mdl",
+              		"models/weapons/v_physcannon.mdl",
+              		"models/weapons/v_superphyscannon.mdl",
+              		"models/weapons/v_bugbait.mdl",
+              		"models/weapons/v_alyxgun.mdl",
+              		"models/weapons/v_annabelle.mdl"
+              	};
+              	const int nKnown = (int)( sizeof( s_szKnownVMs ) / sizeof( s_szKnownVMs[0] ) );
+              	bool bOldPrec = CBaseEntity::IsPrecacheAllowed();
+              	CBaseEntity::SetAllowPrecache( true );
+              	for ( int i = 0; i < nKnown; i++ )
+              	{
+              		char szElite[128], szFile[64];
+              		if ( !SC_BuildEliteVMPath( s_szKnownVMs[i], szElite, sizeof( szElite ), szFile, sizeof( szFile ) ) )
+              			continue;
+              		if ( !SC_EliteVMFilesExist( szElite ) )
+              			continue;
+              		SC_PatchEliteMDLHeaderIfNeeded( szElite, szFile );
+              		CBaseEntity::PrecacheModel( szElite );
+              		if ( g_iSCEliteVMCacheCount < SC_ELITE_VM_CACHE_SIZE )
+              		{
+              			SCEliteVMCacheEntry_t &e = g_SCEliteVMCache[g_iSCEliteVMCacheCount++];
+              			Q_strncpy( e.szOrig, s_szKnownVMs[i], sizeof( e.szOrig ) );
+              			Q_strncpy( e.szElite, szElite, sizeof( e.szElite ) );
+              			e.bExists = true;
+              			e.bPrecached = true;
+              		}
+              	}
+              	CBaseEntity::SetAllowPrecache( bOldPrec );
+              }
+              #endif
+              """).replace("__HDR2_PATCH_LINE__", hdr2_patch_line)
+
+              if '#include "tier0/memdbgon.h"' in wep_cpp:
+                  wep_cpp = wep_cpp.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + elite_vm_code, 1)
+              else:
+                  wep_cpp = elite_vm_code + "\n" + wep_cpp
+
+              m_gvm = re.search(r'(const\s+char\s*\*\s*CBaseCombatWeapon::GetViewModel\s*\([^)]*\)\s*(?:const\s*)?\{)', wep_cpp)
+              if m_gvm:
+                  b_s = wep_cpp.find("{", m_gvm.end() - 1)
+                  depth, idx = 0, b_s
+                  while idx < len(wep_cpp):
+                      if wep_cpp[idx] == "{": depth += 1
+                      elif wep_cpp[idx] == "}":
+                          depth -= 1
+                          if depth == 0:
+                              body = wep_cpp[b_s + 1:idx]
+                              new_body = re.sub(
+                                  r'return\s+([^;]+);',
+                                  r'{ const char *_scVm = (\1); CBaseCombatCharacter *_scOwn = m_hOwner.Get(); return ( _scOwn && _scOwn->IsPlayer() ) ? SC_ResolveEliteViewModel( _scVm ) : _scVm; }',
+                                  body
+                              )
+                              wep_cpp = wep_cpp[:b_s + 1] + new_body + wep_cpp[idx:]
+                              break
+                      idx += 1
+
           if "CBaseCombatWeapon::ModRefillInfiniteAmmo" not in wep_cpp:
               wep_cpp += textwrap.dedent(r"""
 
@@ -521,9 +765,9 @@ jobs:
               }
               #endif
               """)
-              with open(wep_cpp_path, "w", encoding="utf-8") as f:
-                  f.write(wep_cpp)
-          print("2/8 Infinite Ammo ok.")
+          with open(wep_cpp_path, "w", encoding="utf-8") as f:
+              f.write(wep_cpp)
+          print("2/8 Infinite Ammo + Bracos 3D Elite ok.")
 
           # =====================================================================
           # 3) BATERIAS (30 / MAX 200), NVG E PRECACHE DE SONS/EFEITOS
@@ -534,7 +778,7 @@ jobs:
           if '#include "engine/IEngineSound.h"' not in hl2p_txt:
               hl2p_txt = hl2p_txt.replace('#include "tier0/memdbgon.h"', '#include "engine/IEngineSound.h"\n#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in hl2p_txt else '#include "engine/IEngineSound.h"\n' + hl2p_txt
           if "extern ConVar mod_super_combine;" not in hl2p_txt:
-              ext_blk = "\nextern ConVar mod_super_combine;\nextern ConVar mod_sc_nvg;\n"
+              ext_blk = "\nextern ConVar mod_super_combine;\nextern ConVar mod_sc_nvg;\nextern void SC_PrecacheAllEliteViewModels( void );\n"
               hl2p_txt = hl2p_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"' + ext_blk, 1) if '#include "tier0/memdbgon.h"' in hl2p_txt else ext_blk + hl2p_txt
 
           if "iMaxSuperArmor = 200" not in hl2p_txt:
@@ -581,7 +825,7 @@ jobs:
           if "ambient/energy/powerdown2.wav" not in hl2p_txt:
               hl2p_txt = re.sub(
                   r'(void\s+CHL2_Player::Precache\s*\([^)]*\)\s*\{)',
-                  r'\1\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n\tenginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );\n\tenginesound->PrecacheSound( "ambient/energy/zap7.wav", true );\n\tenginesound->PrecacheSound( "items/suitchargeok1.wav", true );\n',
+                  r'\1\n\tPrecacheModel( "effects/combineshield/comshieldwall2.vmt" );\n\tPrecacheModel( "sprites/laserbeam.vmt" );\n\tPrecacheModel( "sprites/glow01.vmt" );\n\tenginesound->PrecacheSound( "ambient/energy/powerdown2.wav", true );\n\tenginesound->PrecacheSound( "ambient/energy/zap7.wav", true );\n\tenginesound->PrecacheSound( "items/suitchargeok1.wav", true );\n\tSC_PrecacheAllEliteViewModels();\n',
                   hl2p_txt, count=1
               )
           with open(hl2p_path, "w", encoding="utf-8") as f:
@@ -640,7 +884,7 @@ jobs:
               dissolve_inc = os.path.basename(dp)
               break
 
-          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', '#include "engine/IEngineSound.h"', '#include "igamesystem.h"', f'#include "{sprite_inc}"']
+          pl_needed_inc = ['#include "ai_basenpc.h"', '#include "te_effect_dispatch.h"', '#include "beam_shared.h"', '#include "vphysics_interface.h"', '#include "engine/IEngineSound.h"', '#include "igamesystem.h"', '#include "baseviewmodel_shared.h"', '#include "filesystem.h"', f'#include "{sprite_inc}"']
           if dissolve_inc:
               pl_needed_inc.append(f'#include "{dissolve_inc}"')
           missing_pl_inc = [inc for inc in pl_needed_inc if inc not in pl_txt]
@@ -660,11 +904,15 @@ jobs:
               ConVar mod_sc_summon_count( "mod_sc_summon_count", "0", FCVAR_REPLICATED, "Quantidade atual de grupos invocados (0 a 2)" );
               extern ConVar mod_infinite_ammo;
               extern ConVar mod_infinite_ammo2;
+              extern const char *SC_ResolveEliteViewModel( const char *szOrigVM );
+              extern void SC_ClearEliteVMCache( void );
+              extern void SC_PrecacheAllEliteViewModels( void );
 
               static void SC_RecordPlayerAttacker( CBaseEntity *pAttacker );
               static void SC_RemovePhysicalShield( void );
               static void SC_DrainShieldEnergy( CBasePlayer *pPlayer, float flDrain );
               static void SC_PostThinkUpdate( CBasePlayer *pPlayer );
+              static void SC_SyncPlayerEliteViewModel( CBasePlayer *pPlayer );
               static void SC_DissolveAllSummons( CBasePlayer *pPlayer, bool bPlaySound );
               """)
               pl_txt = pl_txt.replace('#include "tier0/memdbgon.h"', '#include "tier0/memdbgon.h"\n' + pl_cvars, 1) if '#include "tier0/memdbgon.h"' in pl_txt else pl_cvars + pl_txt
@@ -729,7 +977,7 @@ jobs:
 
           sc_server_impl = textwrap.dedent(r"""
           // =========================================================================
-          // SUPER COMBINE V12 SERVER: PERSISTENCIA INVOCACOES + IA COMBATE + ESCUDO
+          // SUPER COMBINE V13 SERVER: BRACOS 3D ELITE + PERSISTENCIA INVOCACOES + IA COMBATE + ESCUDO
           // =========================================================================
           #define SC_MAX_SUMMON_ENTS   32
           #define SC_MAX_ATTACKERS     32
@@ -1601,6 +1849,7 @@ jobs:
           	virtual void LevelInitPreEntity( void )
           	{
           		SC_ClearTrackingArrays();
+          		SC_ClearEliteVMCache();
           		mod_sc_summon_count.SetValue( 0 );
           		if ( gpGlobals && gpGlobals->eLoadType == MapLoad_Background )
           		{
@@ -1695,6 +1944,7 @@ jobs:
           		}
           		SC_UpdatePhysicalShield( pPlayer );
           	}
+          	SC_SyncPlayerEliteViewModel( pPlayer );
 
           	if ( mod_super_combine.GetBool() || SC_HasAliveSummons() )
           	{
@@ -1723,6 +1973,52 @@ jobs:
           	CBaseEntity::SetAllowPrecache( bOld );
           }
 
+          static void SC_SyncPlayerEliteViewModel( CBasePlayer *pPlayer )
+          {
+          	if ( !pPlayer || !pPlayer->IsAlive() || pPlayer->IsInAVehicle() ) return;
+          	CBaseCombatWeapon *pWep = pPlayer->GetActiveWeapon();
+          	if ( !pWep ) return;
+          	CBaseViewModel *pVM = pPlayer->GetViewModel( 0 );
+          	if ( !pVM || pVM->IsEffectActive( EF_NODRAW ) ) return;
+
+          	const char *szWant = SC_ResolveEliteViewModel( pWep->GetViewModel( 0 ) );
+          	if ( !szWant || !szWant[0] ) return;
+
+          	const char *szCur = STRING( pVM->GetModelName() );
+          	if ( !szCur || Q_stricmp( szCur, szWant ) != 0 )
+          	{
+          		pVM->SetWeaponModel( szWant, pWep );
+          		pWep->SendWeaponAnim( ACT_VM_IDLE );
+          	}
+          }
+
+          CON_COMMAND( sc_arms_status, "Mostra quais viewmodels 3D Elite foram encontrados em models/weapons/sc_elite/" )
+          {
+          	SC_PrecacheAllEliteViewModels();
+          	static const char *s_szCheck[] = {
+          		"v_irifle", "v_smg1", "v_pistol", "v_357", "v_shotgun", "v_crossbow",
+          		"v_rpg", "v_grenade", "v_crowbar", "v_stunbaton", "v_physcannon",
+          		"v_superphyscannon", "v_bugbait"
+          	};
+          	Msg( "[SuperCombine] Pasta: hl2/models/weapons/sc_elite/\n" );
+          	int nFound = 0;
+          	for ( int i = 0; i < (int)( sizeof(s_szCheck) / sizeof(s_szCheck[0]) ); i++ )
+          	{
+          		char szMdl[128], szVvd[128];
+          		Q_snprintf( szMdl, sizeof(szMdl), "models/weapons/sc_elite/%s.mdl", s_szCheck[i] );
+          		Q_snprintf( szVvd, sizeof(szVvd), "models/weapons/sc_elite/%s.vvd", s_szCheck[i] );
+          		bool bM = filesystem && filesystem->FileExists( szMdl, "GAME" );
+          		bool bV = filesystem && filesystem->FileExists( szVvd, "GAME" );
+          		if ( bM && bV ) { Msg( "  OK: %s.mdl\n", s_szCheck[i] ); nFound++; }
+          		else if ( bM && !bV ) { Msg( "  FALTA .vvd: %s.vvd\n", s_szCheck[i] ); }
+          	}
+          	if ( nFound == 0 ) Msg( "  Nenhum viewmodel 3D encontrado ainda (usando fallback de cor nos bracos).\n" );
+          	CBasePlayer *pPl = UTIL_GetCommandClient();
+          	if ( !pPl ) pPl = UTIL_PlayerByIndex( 1 );
+          	if ( pPl && pPl->GetViewModel( 0 ) )
+          		Msg( "  Viewmodel ativo: %s\n", STRING( pPl->GetViewModel( 0 )->GetModelName() ) );
+          }
+
           CON_COMMAND( sc_toggle, "Liga ou desliga o Modo Super Combine" )
           {
           	CBasePlayer *pPlayer = UTIL_GetCommandClient();
@@ -1739,6 +2035,7 @@ jobs:
           		SC_RemovePhysicalShield(); SC_DissolveAllSummons( pPlayer, false );
           		if ( pPlayer ) pPlayer->EmitSound( "HL2Player.FlashLightOff" );
           	}
+          	if ( pPlayer ) SC_SyncPlayerEliteViewModel( pPlayer );
           }
 
           CON_COMMAND( sc_shield, "Liga ou desliga o Escudo Combine" )
@@ -1864,7 +2161,7 @@ jobs:
               pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
           with open(pl_path, "w", encoding="utf-8") as f:
               f.write(pl_txt)
-          print("5/8 Server V12 ok.")
+          print("5/8 Server V13 ok.")
 
           # =====================================================================
           # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
@@ -2247,7 +2544,7 @@ jobs:
           print("7/8 HUD azul-ciano ok.")
 
           # =====================================================================
-          # 7) CLIENTE: MOD MENU (SEM ARCHIVE) + SUPER COMBINE + NVG CALIBRADA (V12)
+          # 7) CLIENTE: MOD MENU (SEM ARCHIVE) + SUPER COMBINE + BRACOS 3D ELITE (V13)
           # =====================================================================
           found_touch_texs = []
           for tf in glob.glob("**/touch.cpp", recursive=True):
@@ -2275,7 +2572,7 @@ jobs:
           cm_includes = [
               '#include "ienginevgui.h"', '#include "filesystem.h"', '#include "utlbuffer.h"',
               '#include "iviewrender.h"', '#include "iefx.h"', '#include "dlight.h"',
-              '#include "c_baseplayer.h"', '#include "materialsystem/imaterial.h"',
+              '#include "c_baseplayer.h"', '#include "baseviewmodel_shared.h"', '#include "engine/ivmodelinfo.h"', '#include "materialsystem/imaterial.h"',
               '#include "materialsystem/imaterialvar.h"', '#include <vgui/ISurface.h>',
               '#include <vgui/IScheme.h>', '#include <vgui/IVGui.h>',
               '#include <vgui_controls/Frame.h>', '#include <vgui_controls/Button.h>', '#include <vgui_controls/Label.h>',
@@ -2289,6 +2586,7 @@ jobs:
 
           if "class CModMenuFrame" not in cm_txt:
               client_all_code = textwrap.dedent(r"""
+              extern void  SC_ClearEliteVMCache( void );
               static bool  SC_GetCvarBool( const char *szName )  { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetBool() : false; }
               static int   SC_GetCvarInt( const char *szName )   { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetInt() : 0; }
               static float SC_GetCvarFloat( const char *szName ) { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetFloat() : 0.0f; }
@@ -2740,6 +3038,7 @@ jobs:
               	CModMenuGameSystem() : CAutoGameSystemPerFrame( "ModMenuGameSystem" ) {}
               	virtual void LevelInitPostEntity( void )
               	{
+              		SC_ClearEliteVMCache();
               		SC_EnsureAllTouchButtons();
               		if ( !g_pSCOverlay ) g_pSCOverlay = new CSCOverlayPanel( enginevgui->GetPanel( PANEL_CLIENTDLL ) );
               		const char *szLvl = engine ? engine->GetLevelName() : NULL;
@@ -2776,7 +3075,19 @@ jobs:
               		float flEnergy = SC_GetCvarFloat( "mod_sc_shield_energy" );
               		bool bShowOverlay = bNvg || ( bSuper && ( bShield || bDepleted || flEnergy < 99.5f ) );
 
-              		SC_UpdateVisorOverlay( bSuper ); SC_ApplyCombineArmMaterial( bSuper );
+              		bool bUsingElite3DVM = false;
+              		if ( bSuper && modelinfo )
+              		{
+              			C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
+              			C_BaseViewModel *pVM = pLocal ? pLocal->GetViewModel( 0 ) : NULL;
+              			if ( pVM && pVM->GetModel() )
+              			{
+              				const char *szVMName = modelinfo->GetModelName( pVM->GetModel() );
+              				if ( szVMName && Q_stristr( szVMName, "sc_elite" ) != NULL )
+              					bUsingElite3DVM = true;
+              			}
+              		}
+              		SC_UpdateVisorOverlay( bSuper ); SC_ApplyCombineArmMaterial( bSuper && !bUsingElite3DVM );
               		if ( bNvg ) SC_UpdateNightVisionLights();
               		if ( !bSuper && g_pSCSummonFrame && g_pSCSummonFrame->IsVisible() ) g_pSCSummonFrame->CloseMenu();
               		if ( g_pSCOverlay && g_pSCOverlay->IsVisible() != bShowOverlay ) g_pSCOverlay->SetVisible( bShowOverlay );
@@ -2797,7 +3108,7 @@ jobs:
               cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
               with open(cm_path, "w", encoding="utf-8") as f:
                   f.write(cm_txt)
-          print("8/8 Cliente V12 ok.")
+          print("8/8 Cliente V13 ok.")
           PYEOF
 
       - name: Compilar libserver.so e libclient.so
@@ -2824,9 +3135,9 @@ jobs:
           "$STRIP_BIN" --strip-unneeded out_libs/*.so || true
           ls -lh out_libs/
 
-      - name: Salvar libserver.so e libclient.so (Super Combine V12)
+      - name: Salvar libserver.so e libclient.so (Super Combine V13)
         uses: actions/upload-artifact@v4
         with:
-          name: hl2-super-combine-v12-${{ inputs.arch }}
+          name: hl2-super-combine-v13-${{ inputs.arch }}
           if-no-files-found: error
           path: out_libs/*.so
