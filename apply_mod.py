@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Super Combine V17 + Mod Menu Patcher (HL2 Android)
+# Super Combine V18 + Mod Menu Patcher (HL2 Android - Procedural Cyan Eye Fix)
 
 import glob, os, re, textwrap
 
@@ -950,7 +950,7 @@ sc_concussive_decl = (
 
 sc_server_impl = textwrap.dedent(r"""
 // =========================================================================
-// SUPER COMBINE V17 SERVER: TEXTURA REAL OLHO CIANO + ANIMACAO TRAJE ELITE + SAVES SEPARADOS + BELLY CANNON
+// SUPER COMBINE V18 SERVER: OLHO CIANO PROCEDURAL + ANIMACAO TRAJE ELITE + SAVES SEPARADOS + BELLY CANNON
 // =========================================================================
 __SC_CONCUSSIVE_DECL__
 
@@ -3060,7 +3060,7 @@ if "CON_COMMAND( sc_choose_mode" not in pl_txt:
     pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
 with open(pl_path, "w", encoding="utf-8") as f:
     f.write(pl_txt)
-print("5/8 Server V17 ok.")
+print("5/8 Server V18 ok.")
 
 # =====================================================================
 # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
@@ -3443,28 +3443,50 @@ inject_hud_color_swap("game/client/hl2/hud_weaponselection.cpp", r'(void\s+CHudW
 print("7/8 HUD azul-ciano ok.")
 
 # =====================================================================
-# 7) CLIENTE: TEXTURA REAL OLHO CIANO (VTF) + BOTOES TOUCH + MOD MENU + ESCOLHA POR SAVE (V17)
+# 7) CLIENTE: TEXTURA PROCEDURAL OLHO CIANO (RAM) + BOTOES TOUCH + MOD MENU + ESCOLHA POR SAVE (V18)
 # =====================================================================
-# 7A) Textura VTF real com olho azul-ciano exclusivo do Traje Elite no laboratorio (c_baseanimating.cpp)
+# 7A) Textura procedural em RAM com olho azul-ciano exclusivo do Traje Elite (c_baseanimating.cpp)
 cba_path = "game/client/c_baseanimating.cpp"
 if os.path.exists(cba_path):
     with open(cba_path, "r", encoding="utf-8", errors="ignore") as f:
         cba_txt = f.read()
     if "CSCEliteSuitCyanEyeScope" not in cba_txt:
         cbeh_txt = open("game/client/c_baseentity.h", "r", encoding="utf-8", errors="ignore").read() if os.path.exists("game/client/c_baseentity.h") else ""
+        vtfh_txt = open("public/vtf/vtf.h", "r", encoding="utf-8", errors="ignore").read() if os.path.exists("public/vtf/vtf.h") else ""
         rc_check = (
             "( pEnt->GetRenderColorR() != 254 || pEnt->GetRenderColorG() != 255 || pEnt->GetRenderColorB() != 255 )"
             if "GetRenderColorR(" in cbeh_txt
             else "( pEnt->GetRenderColor().r != 254 || pEnt->GetRenderColor().g != 255 || pEnt->GetRenderColor().b != 255 )"
         )
         npc_check = "pEnt->IsNPC()" if "IsNPC(" in cbeh_txt else "pEnt->IsBaseCombatCharacter()"
-        cba_incs = ('#include "KeyValues.h"', '#include "filesystem.h"', '#include "utlbuffer.h"', '#include "materialsystem/imaterial.h"', '#include "engine/ivmodelrender.h"', '#include "engine/ivmodelinfo.h"')
+        mip_cnt_expr = "pVTFTexture->MipCount()" if "MipCount(" in vtfh_txt else "1"
+        nomip_flag = "TEXTUREFLAGS_NOMIP" if "TEXTUREFLAGS_NOMIP" in vtfh_txt else "0x00000100"
+        cba_incs = (
+            '#include "KeyValues.h"',
+            '#include "filesystem.h"',
+            '#include "materialsystem/imaterial.h"',
+            '#include "materialsystem/imaterialvar.h"',
+            '#include "materialsystem/itexture.h"',
+            '#include "vtf/vtf.h"',
+            '#include "bitmap/imageformat.h"',
+            '#include "engine/ivmodelrender.h"',
+            '#include "engine/ivmodelinfo.h"',
+        )
         miss_cba = [inc for inc in cba_incs if inc not in cba_txt]
         if miss_cba:
             inc_c = "\n".join(miss_cba) + "\n"
             cba_txt = cba_txt.replace('#include "tier0/memdbgon.h"', inc_c + '#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in cba_txt else inc_c + cba_txt
+
         cyan_eye_scope = textwrap.dedent(r"""
-        static int g_iSCEliteCyanPatchedBlocks = 0;
+        static unsigned char *g_pSCCyanRGBA = NULL;
+        static int            g_iSCCyanW = 0;
+        static int            g_iSCCyanH = 0;
+        static int            g_iSCCyanSrcFmt = -1;
+        static int            g_iSCCyanPixels = 0;
+        static ITexture      *g_pSCCyanEliteTex = NULL;
+        static IMaterial     *g_pSCCyanEliteMat = NULL;
+        static bool           g_bSCCyanEliteInitTried = false;
+        static bool           g_bSCCyanEliteMatValid = false;
 
         static unsigned short SC_ReadU16LE( const unsigned char *p )
         {
@@ -3474,85 +3496,6 @@ if os.path.exists(cba_path):
         static unsigned int SC_ReadU32LE( const unsigned char *p )
         {
         	return (unsigned int)p[0] | ( (unsigned int)p[1] << 8 ) | ( (unsigned int)p[2] << 16 ) | ( (unsigned int)p[3] << 24 );
-        }
-
-        static void SC_WriteU16LE( unsigned char *p, unsigned short v )
-        {
-        	p[0] = (unsigned char)( v & 0xFF );
-        	p[1] = (unsigned char)( ( v >> 8 ) & 0xFF );
-        }
-
-        static void SC_WriteU32LE( unsigned char *p, unsigned int v )
-        {
-        	p[0] = (unsigned char)( v & 0xFF );
-        	p[1] = (unsigned char)( ( v >> 8 ) & 0xFF );
-        	p[2] = (unsigned char)( ( v >> 16 ) & 0xFF );
-        	p[3] = (unsigned char)( ( v >> 24 ) & 0xFF );
-        }
-
-        static bool SC_RecolorRedPixelToCyan( int &r, int &g, int &b )
-        {
-        	int mx = ( g > b ) ? g : b;
-        	if ( r > 42 && r > g + 20 && r > b + 20 && ( r * 100 ) > ( mx * 135 ) )
-        	{
-        		int base = ( g < b ) ? g : b;
-        		int excess = r - base;
-        		r = base;
-        		g = clamp( base + (int)( excess * 0.88f ), 0, 255 );
-        		b = clamp( base + excess, 0, 255 );
-        		return true;
-        	}
-        	return false;
-        }
-
-        static bool SC_RecolorRGB565( unsigned short &c )
-        {
-        	int r = ( ( c >> 11 ) & 31 ) * 255 / 31;
-        	int g = ( ( c >> 5 ) & 63 ) * 255 / 63;
-        	int b = ( c & 31 ) * 255 / 31;
-        	if ( !SC_RecolorRedPixelToCyan( r, g, b ) ) return false;
-        	int r5 = clamp( ( r * 31 + 127 ) / 255, 0, 31 );
-        	int g6 = clamp( ( g * 63 + 127 ) / 255, 0, 63 );
-        	int b5 = clamp( ( b * 31 + 127 ) / 255, 0, 31 );
-        	c = (unsigned short)( ( r5 << 11 ) | ( g6 << 5 ) | b5 );
-        	return true;
-        }
-
-        static int SC_PatchDXTColorBlock( unsigned char *pClr, bool bIsDXT1 )
-        {
-        	unsigned short c0 = SC_ReadU16LE( pClr );
-        	unsigned short c1 = SC_ReadU16LE( pClr + 2 );
-        	bool bOrigGt = ( c0 > c1 );
-        	unsigned short nc0 = c0, nc1 = c1;
-        	bool bCh0 = SC_RecolorRGB565( nc0 );
-        	bool bCh1 = SC_RecolorRGB565( nc1 );
-        	if ( !bCh0 && !bCh1 ) return 0;
-
-        	unsigned int idxBits = SC_ReadU32LE( pClr + 4 );
-        	if ( bOrigGt != ( nc0 > nc1 ) )
-        	{
-        		unsigned short tmp = nc0; nc0 = nc1; nc1 = tmp;
-        		if ( !bIsDXT1 || bOrigGt )
-        		{
-        			idxBits ^= 0x55555555u;
-        		}
-        		else
-        		{
-        			unsigned int newBits = 0;
-        			for ( int sh = 0; sh < 32; sh += 2 )
-        			{
-        				unsigned int code = ( idxBits >> sh ) & 3u;
-        				if ( code == 0u ) code = 1u;
-        				else if ( code == 1u ) code = 0u;
-        				newBits |= ( code << sh );
-        			}
-        			idxBits = newBits;
-        		}
-        	}
-        	SC_WriteU16LE( pClr, nc0 );
-        	SC_WriteU16LE( pClr + 2, nc1 );
-        	SC_WriteU32LE( pClr + 4, idxBits );
-        	return 1;
         }
 
         static int SC_CalcVTFImgBytes( int iFmt, int w, int h, int d )
@@ -3568,163 +3511,369 @@ if os.path.exists(cba_path):
         	return 0;
         }
 
-        static int SC_PatchVTFRegion( unsigned char *pBase, int nLen, int iFmt )
+        static void SC_DecodeRGB565( unsigned short c, int &r, int &g, int &b )
         {
-        	int nPatched = 0;
-        	if ( iFmt == 15 || iFmt == 14 )
-        	{
-        		for ( int off = 0; off + 16 <= nLen; off += 16 )
-        			nPatched += SC_PatchDXTColorBlock( pBase + off + 8, false );
-        	}
-        	else if ( iFmt == 13 || iFmt == 20 )
-        	{
-        		for ( int off = 0; off + 8 <= nLen; off += 8 )
-        			nPatched += SC_PatchDXTColorBlock( pBase + off, true );
-        	}
-        	else if ( iFmt == 0 || iFmt == 12 || iFmt == 16 || iFmt == 1 || iFmt == 11 )
-        	{
-        		int iR = ( iFmt == 0 ) ? 0 : ( ( iFmt == 11 ) ? 1 : ( ( iFmt == 1 ) ? 3 : 2 ) );
-        		int iG = ( iFmt == 0 ) ? 1 : ( ( iFmt == 11 ) ? 2 : ( ( iFmt == 1 ) ? 2 : 1 ) );
-        		int iB = ( iFmt == 0 ) ? 2 : ( ( iFmt == 11 ) ? 3 : ( ( iFmt == 1 ) ? 1 : 0 ) );
-        		for ( int off = 0; off + 4 <= nLen; off += 4 )
-        		{
-        			int r = pBase[off + iR], g = pBase[off + iG], b = pBase[off + iB];
-        			if ( SC_RecolorRedPixelToCyan( r, g, b ) )
-        			{
-        				pBase[off + iR] = (unsigned char)r;
-        				pBase[off + iG] = (unsigned char)g;
-        				pBase[off + iB] = (unsigned char)b;
-        				nPatched++;
-        			}
-        		}
-        	}
-        	else if ( iFmt == 2 || iFmt == 3 )
-        	{
-        		int iR = ( iFmt == 2 ) ? 0 : 2;
-        		int iB = ( iFmt == 2 ) ? 2 : 0;
-        		for ( int off = 0; off + 3 <= nLen; off += 3 )
-        		{
-        			int r = pBase[off + iR], g = pBase[off + 1], b = pBase[off + iB];
-        			if ( SC_RecolorRedPixelToCyan( r, g, b ) )
-        			{
-        				pBase[off + iR] = (unsigned char)r;
-        				pBase[off + 1]  = (unsigned char)g;
-        				pBase[off + iB] = (unsigned char)b;
-        				nPatched++;
-        			}
-        		}
-        	}
-        	return nPatched;
+        	r = ( ( c >> 11 ) & 31 ) * 255 / 31;
+        	g = ( ( c >> 5 ) & 63 ) * 255 / 63;
+        	b = ( c & 31 ) * 255 / 31;
         }
 
-        static bool SC_EnsureCyanEliteSuitTexture( void )
+        static void SC_DecodeDXTColorBlock( const unsigned char *pClr, bool bIsDXT1, int pal[4][3], unsigned int &bits )
         {
-        	static bool s_bDone = false;
-        	static bool s_bOk = false;
-        	if ( s_bDone ) return s_bOk;
-        	s_bDone = true;
-        	if ( !filesystem ) return false;
-
-        	const char *szOutVtf = "materials/models/combine_soldier/sc_elite_cyan_v17.vtf";
-        	const char *szOutVmt = "materials/models/combine_soldier/sc_elite_cyan_v17.vmt";
-
-        	if ( !filesystem->FileExists( szOutVtf, "GAME" ) )
+        	unsigned short c0 = SC_ReadU16LE( pClr );
+        	unsigned short c1 = SC_ReadU16LE( pClr + 2 );
+        	bits = SC_ReadU32LE( pClr + 4 );
+        	SC_DecodeRGB565( c0, pal[0][0], pal[0][1], pal[0][2] );
+        	SC_DecodeRGB565( c1, pal[1][0], pal[1][1], pal[1][2] );
+        	if ( !bIsDXT1 || c0 > c1 )
         	{
-        		static const char *s_szSrcVtfs[2] = {
-        			"materials/models/combine_soldier/combine_elite.vtf",
-        			"materials/models/combine_soldier/combinesoldiersheet_elite.vtf"
-        		};
-        		CUtlBuffer buf( 0, 0, 0 );
-        		bool bRead = false;
-        		for ( int i = 0; i < 2; i++ )
+        		for ( int k = 0; k < 3; k++ )
         		{
-        			buf.Clear();
-        			if ( filesystem->ReadFile( s_szSrcVtfs[i], "GAME", buf ) && buf.TellPut() >= 64 )
+        			pal[2][k] = ( 2 * pal[0][k] + pal[1][k] ) / 3;
+        			pal[3][k] = ( pal[0][k] + 2 * pal[1][k] ) / 3;
+        		}
+        	}
+        	else
+        	{
+        		for ( int k = 0; k < 3; k++ )
+        		{
+        			pal[2][k] = ( pal[0][k] + pal[1][k] ) / 2;
+        			pal[3][k] = 0;
+        		}
+        	}
+        }
+
+        static bool SC_DecodeVTFTopMipToRGBA( const unsigned char *p, int nSize )
+        {
+        	if ( !p || nSize < 64 ) return false;
+        	if ( p[0] != 'V' || p[1] != 'T' || p[2] != 'F' || p[3] != 0 ) return false;
+
+        	unsigned int verMin = SC_ReadU32LE( p + 8 );
+        	int hdrSize = (int)SC_ReadU32LE( p + 12 );
+        	int width   = (int)SC_ReadU16LE( p + 16 );
+        	int height  = (int)SC_ReadU16LE( p + 18 );
+        	int frames  = (int)SC_ReadU16LE( p + 24 ); if ( frames < 1 ) frames = 1;
+        	int hiFmt   = (int)SC_ReadU32LE( p + 52 );
+        	int mipCnt  = (int)p[56]; if ( mipCnt < 1 ) mipCnt = 1;
+        	int loFmt   = (int)SC_ReadU32LE( p + 57 );
+        	int loW     = (int)p[61];
+        	int loH     = (int)p[62];
+        	int depth   = ( verMin >= 2 && hdrSize >= 65 ) ? (int)SC_ReadU16LE( p + 63 ) : 1;
+        	if ( depth < 1 ) depth = 1;
+        	if ( width < 16 || height < 16 || width > 2048 || height > 2048 ) return false;
+
+        	int totalHiBytes = 0;
+        	for ( int m = 0; m < mipCnt; m++ )
+        	{
+        		int mw = width >> m; if ( mw < 1 ) mw = 1;
+        		int mh = height >> m; if ( mh < 1 ) mh = 1;
+        		int md = depth >> m; if ( md < 1 ) md = 1;
+        		totalHiBytes += SC_CalcVTFImgBytes( hiFmt, mw, mh, md );
+        	}
+        	totalHiBytes *= frames;
+        	int topMipBytes = SC_CalcVTFImgBytes( hiFmt, width, height, 1 );
+        	if ( topMipBytes <= 0 || totalHiBytes < topMipBytes ) return false;
+
+        	int loBytes = ( loW > 0 && loH > 0 && loFmt >= 0 ) ? SC_CalcVTFImgBytes( loFmt, loW, loH, 1 ) : 0;
+        	int hiOffset = -1;
+        	if ( verMin >= 3 && hdrSize >= 80 )
+        	{
+        		int nRes = (int)SC_ReadU32LE( p + 68 );
+        		for ( int r = 0; r < nRes; r++ )
+        		{
+        			int ro = 80 + r * 8;
+        			if ( ro + 8 > nSize ) break;
+        			if ( p[ro] == 0x30 && p[ro + 1] == 0x00 && p[ro + 2] == 0x00 )
+        				hiOffset = (int)SC_ReadU32LE( p + ro + 4 );
+        		}
+        	}
+        	if ( hiOffset < 0 ) hiOffset = hdrSize + loBytes;
+        	if ( hiOffset + totalHiBytes > nSize && nSize >= hdrSize + totalHiBytes )
+        		hiOffset = nSize - totalHiBytes;
+
+        	// Em arquivos VTF os mipmaps ficam do menor para o maior: mip 0 (resolucao total) fica no fim
+        	int topOffset = hiOffset + totalHiBytes - ( topMipBytes * frames );
+        	if ( topOffset < hdrSize || topOffset + topMipBytes > nSize ) return false;
+
+        	unsigned char *pOut = new unsigned char[width * height * 4];
+        	if ( !pOut ) return false;
+
+        	const unsigned char *pSrc = p + topOffset;
+        	bool bDecoded = false;
+
+        	if ( hiFmt == 15 || hiFmt == 14 || hiFmt == 13 || hiFmt == 20 )
+        	{
+        		int bw = ( width + 3 ) / 4;
+        		int bh = ( height + 3 ) / 4;
+        		int blockBytes = ( hiFmt == 13 || hiFmt == 20 ) ? 8 : 16;
+        		bool bIsDXT1 = ( hiFmt == 13 || hiFmt == 20 );
+
+        		for ( int by = 0; by < bh; by++ )
+        		{
+        			for ( int bx = 0; bx < bw; bx++ )
         			{
-        				bRead = true;
-        				break;
+        				const unsigned char *blk = pSrc + ( by * bw + bx ) * blockBytes;
+        				int apal[8];
+        				unsigned long long abits = 0;
+        				if ( hiFmt == 15 )
+        				{
+        					int a0 = blk[0], a1 = blk[1];
+        					apal[0] = a0; apal[1] = a1;
+        					if ( a0 > a1 )
+        					{
+        						for ( int k = 1; k <= 6; k++ ) apal[k + 1] = ( ( 7 - k ) * a0 + k * a1 ) / 7;
+        					}
+        					else
+        					{
+        						for ( int k = 1; k <= 4; k++ ) apal[k + 1] = ( ( 5 - k ) * a0 + k * a1 ) / 5;
+        						apal[6] = 0; apal[7] = 255;
+        					}
+        					for ( int k = 0; k < 6; k++ )
+        						abits |= ( (unsigned long long)blk[2 + k] ) << ( 8 * k );
+        				}
+
+        				int cpal[4][3];
+        				unsigned int cbits = 0;
+        				SC_DecodeDXTColorBlock( bIsDXT1 ? blk : ( blk + 8 ), bIsDXT1, cpal, cbits );
+
+        				for ( int py = 0; py < 4; py++ )
+        				{
+        					int y = by * 4 + py;
+        					if ( y >= height ) continue;
+        					for ( int px = 0; px < 4; px++ )
+        					{
+        						int x = bx * 4 + px;
+        						if ( x >= width ) continue;
+        						int i = py * 4 + px;
+        						int ci = (int)( ( cbits >> ( 2 * i ) ) & 3u );
+        						int a = 255;
+        						if ( hiFmt == 15 )
+        							a = apal[(int)( ( abits >> ( 3 * i ) ) & 7ull )];
+        						else if ( hiFmt == 14 )
+        						{
+        							int nib = ( blk[i / 2] >> ( ( i & 1 ) * 4 ) ) & 0xF;
+        							a = nib * 17;
+        						}
+        						unsigned char *dst = pOut + ( y * width + x ) * 4;
+        						dst[0] = (unsigned char)cpal[ci][0];
+        						dst[1] = (unsigned char)cpal[ci][1];
+        						dst[2] = (unsigned char)cpal[ci][2];
+        						dst[3] = (unsigned char)a;
+        					}
+        				}
         			}
         		}
-        		if ( !bRead ) return false;
-
-        		unsigned char *p = (unsigned char *)buf.Base();
-        		int nSize = buf.TellPut();
-        		if ( p[0] != 'V' || p[1] != 'T' || p[2] != 'F' || p[3] != 0 ) return false;
-
-        		unsigned int verMin = SC_ReadU32LE( p + 8 );
-        		int hdrSize = (int)SC_ReadU32LE( p + 12 );
-        		int width   = (int)SC_ReadU16LE( p + 16 );
-        		int height  = (int)SC_ReadU16LE( p + 18 );
-        		int frames  = (int)SC_ReadU16LE( p + 24 ); if ( frames < 1 ) frames = 1;
-        		int hiFmt   = (int)SC_ReadU32LE( p + 52 );
-        		int mipCnt  = (int)p[56]; if ( mipCnt < 1 ) mipCnt = 1;
-        		int loFmt   = (int)SC_ReadU32LE( p + 57 );
-        		int loW     = (int)p[61];
-        		int loH     = (int)p[62];
-        		int depth   = ( verMin >= 2 && hdrSize >= 65 ) ? (int)SC_ReadU16LE( p + 63 ) : 1;
-        		if ( depth < 1 ) depth = 1;
-
-        		int totalHiBytes = 0;
-        		for ( int m = 0; m < mipCnt; m++ )
+        		bDecoded = true;
+        	}
+        	else if ( hiFmt == 0 || hiFmt == 1 || hiFmt == 11 || hiFmt == 12 || hiFmt == 16 )
+        	{
+        		int iR = ( hiFmt == 0 ) ? 0 : ( ( hiFmt == 11 ) ? 1 : ( ( hiFmt == 1 ) ? 3 : 2 ) );
+        		int iG = ( hiFmt == 0 ) ? 1 : ( ( hiFmt == 11 ) ? 2 : ( ( hiFmt == 1 ) ? 2 : 1 ) );
+        		int iB = ( hiFmt == 0 ) ? 2 : ( ( hiFmt == 11 ) ? 3 : ( ( hiFmt == 1 ) ? 1 : 0 ) );
+        		int iA = ( hiFmt == 0 || hiFmt == 12 ) ? 3 : ( ( hiFmt == 1 || hiFmt == 11 ) ? 0 : -1 );
+        		for ( int i = 0; i < width * height; i++ )
         		{
-        			int mw = width >> m; if ( mw < 1 ) mw = 1;
-        			int mh = height >> m; if ( mh < 1 ) mh = 1;
-        			int md = depth >> m; if ( md < 1 ) md = 1;
-        			totalHiBytes += SC_CalcVTFImgBytes( hiFmt, mw, mh, md );
+        			const unsigned char *s = pSrc + i * 4;
+        			unsigned char *d = pOut + i * 4;
+        			d[0] = s[iR]; d[1] = s[iG]; d[2] = s[iB]; d[3] = ( iA >= 0 ) ? s[iA] : 255;
         		}
-        		totalHiBytes *= frames;
-        		int loBytes = ( loW > 0 && loH > 0 && loFmt >= 0 ) ? SC_CalcVTFImgBytes( loFmt, loW, loH, 1 ) : 0;
-
-        		int hiOffset = -1, loOffset = -1;
-        		if ( verMin >= 3 && hdrSize >= 80 )
+        		bDecoded = true;
+        	}
+        	else if ( hiFmt == 2 || hiFmt == 3 )
+        	{
+        		int iR = ( hiFmt == 2 ) ? 0 : 2;
+        		int iB = ( hiFmt == 2 ) ? 2 : 0;
+        		for ( int i = 0; i < width * height; i++ )
         		{
-        			int nRes = (int)SC_ReadU32LE( p + 68 );
-        			for ( int r = 0; r < nRes; r++ )
+        			const unsigned char *s = pSrc + i * 3;
+        			unsigned char *d = pOut + i * 4;
+        			d[0] = s[iR]; d[1] = s[1]; d[2] = s[iB]; d[3] = 255;
+        		}
+        		bDecoded = true;
+        	}
+
+        	if ( !bDecoded )
+        	{
+        		delete[] pOut;
+        		return false;
+        	}
+
+        	// Recolore somente os pixels vermelhos da lente do olho para azul-ciano mantendo armadura e alpha intactos
+        	int nCyan = 0;
+        	for ( int i = 0; i < width * height; i++ )
+        	{
+        		unsigned char *px = pOut + i * 4;
+        		int r = px[0], g = px[1], b = px[2];
+        		int mx = ( g > b ) ? g : b;
+        		if ( r > 42 && r > g + 20 && r > b + 20 && ( r * 100 ) > ( mx * 135 ) )
+        		{
+        			int base = ( g < b ) ? g : b;
+        			int excess = r - base;
+        			px[0] = (unsigned char)base;
+        			px[1] = (unsigned char)clamp( base + (int)( excess * 0.90f ), 0, 255 );
+        			px[2] = (unsigned char)clamp( base + excess, 0, 255 );
+        			nCyan++;
+        		}
+        	}
+
+        	if ( g_pSCCyanRGBA ) delete[] g_pSCCyanRGBA;
+        	g_pSCCyanRGBA = pOut;
+        	g_iSCCyanW = width;
+        	g_iSCCyanH = height;
+        	g_iSCCyanSrcFmt = hiFmt;
+        	g_iSCCyanPixels = nCyan;
+        	return ( nCyan > 0 );
+        }
+
+        class CSCCyanEliteRegen : public ITextureRegenerator
+        {
+        public:
+        	virtual void RegenerateTextureBits( ITexture *pTexture, IVTFTexture *pVTFTexture, Rect_t *pRect )
+        	{
+        		if ( !pVTFTexture || !g_pSCCyanRGBA || g_iSCCyanW <= 0 || g_iSCCyanH <= 0 ) return;
+        		int nMips = __MIP_CNT_EXPR__;
+        		if ( nMips < 1 ) nMips = 1;
+        		ImageFormat dstFmt = pVTFTexture->Format();
+        		int baseW = pVTFTexture->Width();
+        		int baseH = pVTFTexture->Height();
+
+        		for ( int m = 0; m < nMips; m++ )
+        		{
+        			unsigned char *pDst = pVTFTexture->ImageData( 0, 0, m );
+        			if ( !pDst ) continue;
+        			int mw = baseW >> m; if ( mw < 1 ) mw = 1;
+        			int mh = baseH >> m; if ( mh < 1 ) mh = 1;
+
+        			for ( int y = 0; y < mh; y++ )
         			{
-        				int ro = 80 + r * 8;
-        				if ( ro + 8 > nSize ) break;
-        				if ( p[ro] == 0x30 && p[ro + 1] == 0x00 && p[ro + 2] == 0x00 )
-        					hiOffset = (int)SC_ReadU32LE( p + ro + 4 );
-        				else if ( p[ro] == 0x01 && p[ro + 1] == 0x00 && p[ro + 2] == 0x00 )
-        					loOffset = (int)SC_ReadU32LE( p + ro + 4 );
+        				int sy = ( y * g_iSCCyanH ) / mh;
+        				if ( sy >= g_iSCCyanH ) sy = g_iSCCyanH - 1;
+        				for ( int x = 0; x < mw; x++ )
+        				{
+        					int sx = ( x * g_iSCCyanW ) / mw;
+        					if ( sx >= g_iSCCyanW ) sx = g_iSCCyanW - 1;
+        					const unsigned char *s = g_pSCCyanRGBA + ( sy * g_iSCCyanW + sx ) * 4;
+        					unsigned char r = s[0], g = s[1], b = s[2], a = s[3];
+
+        					if ( dstFmt == IMAGE_FORMAT_RGBA8888 )
+        					{
+        						unsigned char *d = pDst + ( y * mw + x ) * 4;
+        						d[0] = r; d[1] = g; d[2] = b; d[3] = a;
+        					}
+        					else if ( dstFmt == IMAGE_FORMAT_ABGR8888 )
+        					{
+        						unsigned char *d = pDst + ( y * mw + x ) * 4;
+        						d[0] = a; d[1] = b; d[2] = g; d[3] = r;
+        					}
+        					else if ( dstFmt == IMAGE_FORMAT_RGB888 )
+        					{
+        						unsigned char *d = pDst + ( y * mw + x ) * 3;
+        						d[0] = r; d[1] = g; d[2] = b;
+        					}
+        					else if ( dstFmt == IMAGE_FORMAT_BGR888 )
+        					{
+        						unsigned char *d = pDst + ( y * mw + x ) * 3;
+        						d[0] = b; d[1] = g; d[2] = r;
+        					}
+        					else
+        					{
+        						// IMAGE_FORMAT_BGRA8888 / BGRX8888
+        						unsigned char *d = pDst + ( y * mw + x ) * 4;
+        						d[0] = b; d[1] = g; d[2] = r; d[3] = a;
+        					}
+        				}
         			}
         		}
-        		if ( hiOffset < 0 )
-        		{
-        			loOffset = ( loBytes > 0 ) ? hdrSize : -1;
-        			hiOffset = hdrSize + loBytes;
-        		}
-        		if ( totalHiBytes > 0 && ( hiOffset + totalHiBytes > nSize ) && ( nSize >= hdrSize + totalHiBytes ) )
-        			hiOffset = nSize - totalHiBytes;
-
-        		if ( hiOffset < 0 || hiOffset >= nSize ) return false;
-
-        		int nPatched = 0;
-        		if ( loOffset >= 0 && loBytes > 0 && loOffset + loBytes <= nSize )
-        			nPatched += SC_PatchVTFRegion( p + loOffset, loBytes, loFmt );
-        		int hiLen = ( totalHiBytes > 0 && hiOffset + totalHiBytes <= nSize ) ? totalHiBytes : ( nSize - hiOffset );
-        		nPatched += SC_PatchVTFRegion( p + hiOffset, hiLen, hiFmt );
-        		g_iSCEliteCyanPatchedBlocks = nPatched;
-
-        		filesystem->CreateDirHierarchy( "materials/models/combine_soldier", "MOD" );
-        		if ( !filesystem->WriteFile( szOutVtf, "MOD", buf ) )
-        			return false;
         	}
+        	virtual void Release( void ) {}
+        };
+        static CSCCyanEliteRegen g_SCCyanEliteRegen;
 
-        	if ( !filesystem->FileExists( szOutVmt, "GAME" ) )
+        void SC_EnsureCyanEliteMaterialReady( void )
+        {
+        	if ( g_bSCCyanEliteInitTried ) return;
+        	if ( !filesystem || !materials ) return;
+        	g_bSCCyanEliteInitTried = true;
+
+        	// Limpa arquivos residuais da V17 caso existam no celular
+        	if ( filesystem->FileExists( "materials/models/combine_soldier/sc_elite_cyan_v17.vtf", "MOD" ) )
+        		filesystem->RemoveFile( "materials/models/combine_soldier/sc_elite_cyan_v17.vtf", "MOD" );
+        	if ( filesystem->FileExists( "materials/models/combine_soldier/sc_elite_cyan_v17.vmt", "MOD" ) )
+        		filesystem->RemoveFile( "materials/models/combine_soldier/sc_elite_cyan_v17.vmt", "MOD" );
+
+        	static const char *s_szSrcVtfs[2] = {
+        		"materials/models/combine_soldier/combine_elite.vtf",
+        		"materials/models/combine_soldier/combinesoldiersheet_elite.vtf"
+        	};
+        	bool bDecoded = false;
+        	for ( int i = 0; i < 2; i++ )
         	{
-        		bool bHasNorm = filesystem->FileExists( "materials/models/combine_soldier/combine_elite_normal.vtf", "GAME" );
-        		const char *szVmtTxt = bHasNorm
-        			? "\"VertexLitGeneric\"\n{\n\t\"$basetexture\" \"models/combine_soldier/sc_elite_cyan_v17\"\n\t\"$bumpmap\" \"models/combine_soldier/combine_elite_normal\"\n\t\"$envmap\" \"env_cubemap\"\n\t\"$normalmapalphaenvmapmask\" \"1\"\n\t\"$envmapcontrast\" \"1\"\n\t\"$model\" \"1\"\n\t\"$selfillum\" \"1\"\n}\n"
-        			: "\"VertexLitGeneric\"\n{\n\t\"$basetexture\" \"models/combine_soldier/sc_elite_cyan_v17\"\n\t\"$model\" \"1\"\n\t\"$selfillum\" \"1\"\n}\n";
-        		CUtlBuffer vmtBuf( 0, 0, CUtlBuffer::TEXT_BUFFER );
-        		vmtBuf.PutString( szVmtTxt );
-        		filesystem->CreateDirHierarchy( "materials/models/combine_soldier", "MOD" );
-        		filesystem->WriteFile( szOutVmt, "MOD", vmtBuf );
+        		FileHandle_t fp = filesystem->Open( s_szSrcVtfs[i], "rb", "GAME" );
+        		if ( fp == FILESYSTEM_INVALID_HANDLE ) continue;
+        		unsigned int nSize = filesystem->Size( fp );
+        		if ( nSize >= 64 && nSize <= 16 * 1024 * 1024 )
+        		{
+        			unsigned char *pRaw = new unsigned char[nSize];
+        			if ( pRaw )
+        			{
+        				int nRead = filesystem->Read( pRaw, (int)nSize, fp );
+        				if ( nRead == (int)nSize )
+        					bDecoded = SC_DecodeVTFTopMipToRGBA( pRaw, nRead );
+        				delete[] pRaw;
+        			}
+        		}
+        		filesystem->Close( fp );
+        		if ( bDecoded ) break;
         	}
+        	if ( !bDecoded || !g_pSCCyanRGBA ) return;
 
-        	s_bOk = filesystem->FileExists( szOutVtf, "GAME" );
-        	return s_bOk;
+        	g_pSCCyanEliteTex = materials->CreateProceduralTexture(
+        		"__sc_elite_cyan_tex_v18",
+        		TEXTURE_GROUP_MODEL,
+        		g_iSCCyanW,
+        		g_iSCCyanH,
+        		IMAGE_FORMAT_BGRA8888,
+        		__NOMIP_FLAG__
+        	);
+        	if ( !g_pSCCyanEliteTex || g_pSCCyanEliteTex->IsError() ) return;
+
+        	g_pSCCyanEliteTex->IncrementReferenceCount();
+        	g_pSCCyanEliteTex->SetTextureRegenerator( &g_SCCyanEliteRegen );
+        	g_pSCCyanEliteTex->Download();
+        	if ( g_pSCCyanEliteTex->IsError() ) return;
+
+        	KeyValues *kv = new KeyValues( "VertexLitGeneric" );
+        	kv->SetString( "$basetexture", "__sc_elite_cyan_tex_v18" );
+        	if ( filesystem->FileExists( "materials/models/combine_soldier/combine_elite_normal.vtf", "GAME" ) )
+        		kv->SetString( "$bumpmap", "models/combine_soldier/combine_elite_normal" );
+        	kv->SetInt( "$model", 1 );
+        	kv->SetInt( "$selfillum", 1 );
+
+        	g_pSCCyanEliteMat = materials->CreateMaterial( "__sc_elite_suit_cyan_v18", kv );
+        	if ( !g_pSCCyanEliteMat || g_pSCCyanEliteMat->IsErrorMaterial() ) return;
+
+        	g_pSCCyanEliteMat->IncrementReferenceCount();
+        	g_pSCCyanEliteMat->Refresh();
+
+        	bool bFound = false;
+        	IMaterialVar *pVar = g_pSCCyanEliteMat->FindVar( "$basetexture", &bFound, false );
+        	if ( bFound && pVar )
+        	{
+        		pVar->SetTextureValue( g_pSCCyanEliteTex );
+        		ITexture *pCur = pVar->GetTextureValue();
+        		if ( pCur && !pCur->IsError() )
+        			g_bSCCyanEliteMatValid = true;
+        	}
+        }
+
+        CON_COMMAND( sc_cyan_status, "Mostra status da textura azul-ciano do Traje Elite" )
+        {
+        	Msg( "[SuperCombine V18] CyanEye: init=%d valid=%d size=%dx%d srcFmt=%d cyanPx=%d texErr=%d matErr=%d\n",
+        		g_bSCCyanEliteInitTried ? 1 : 0,
+        		g_bSCCyanEliteMatValid ? 1 : 0,
+        		g_iSCCyanW, g_iSCCyanH, g_iSCCyanSrcFmt, g_iSCCyanPixels,
+        		( !g_pSCCyanEliteTex || g_pSCCyanEliteTex->IsError() ) ? 1 : 0,
+        		( !g_pSCCyanEliteMat || g_pSCCyanEliteMat->IsErrorMaterial() ) ? 1 : 0 );
         }
 
         struct CSCEliteSuitCyanEyeScope
@@ -3732,7 +3881,8 @@ if os.path.exists(cba_path):
         	bool m_bOverridden;
         	CSCEliteSuitCyanEyeScope( C_BaseAnimating *pEnt ) : m_bOverridden( false )
         	{
-        		if ( !pEnt || !materials || !modelrender || !modelinfo || !cvar ) return;
+        		if ( !g_bSCCyanEliteMatValid || !g_pSCCyanEliteMat || g_pSCCyanEliteMat->IsErrorMaterial() ) return;
+        		if ( !pEnt || !modelrender || !modelinfo || !cvar ) return;
         		if ( pEnt->IsPlayer() || __NPC_CHECK__ ) return;
         		if ( __RC_CHECK__ ) return;
         		static ConVar *s_pCM = NULL;
@@ -3743,31 +3893,8 @@ if os.path.exists(cba_path):
         		const char *szMdl = modelinfo->GetModelName( pMdl );
         		if ( !szMdl || Q_stristr( szMdl, "combine_super_soldier" ) == NULL ) return;
 
-        		static IMaterial *s_pCyanEliteMat = NULL;
-        		static bool s_bTriedMat = false;
-        		if ( !s_bTriedMat )
-        		{
-        			s_bTriedMat = true;
-        			if ( SC_EnsureCyanEliteSuitTexture() )
-        			{
-        				s_pCyanEliteMat = materials->FindMaterial( "models/combine_soldier/sc_elite_cyan_v17", TEXTURE_GROUP_MODEL, false );
-        				if ( !s_pCyanEliteMat || s_pCyanEliteMat->IsErrorMaterial() )
-        				{
-        					KeyValues *kv = new KeyValues( "VertexLitGeneric" );
-        					kv->SetString( "$basetexture", "models/combine_soldier/sc_elite_cyan_v17" );
-        					if ( filesystem && filesystem->FileExists( "materials/models/combine_soldier/combine_elite_normal.vtf", "GAME" ) )
-        						kv->SetString( "$bumpmap", "models/combine_soldier/combine_elite_normal" );
-        					kv->SetInt( "$model", 1 );
-        					kv->SetInt( "$selfillum", 1 );
-        					s_pCyanEliteMat = materials->CreateMaterial( "__sc_elite_suit_cyan_eye_v17", kv );
-        				}
-        			}
-        		}
-        		if ( s_pCyanEliteMat && !s_pCyanEliteMat->IsErrorMaterial() )
-        		{
-        			modelrender->ForcedMaterialOverride( s_pCyanEliteMat );
-        			m_bOverridden = true;
-        		}
+        		modelrender->ForcedMaterialOverride( g_pSCCyanEliteMat );
+        		m_bOverridden = true;
         	}
         	~CSCEliteSuitCyanEyeScope()
         	{
@@ -3775,7 +3902,7 @@ if os.path.exists(cba_path):
         			modelrender->ForcedMaterialOverride( NULL );
         	}
         };
-        """).replace("__NPC_CHECK__", npc_check).replace("__RC_CHECK__", rc_check)
+        """).replace("__NPC_CHECK__", npc_check).replace("__RC_CHECK__", rc_check).replace("__MIP_CNT_EXPR__", mip_cnt_expr).replace("__NOMIP_FLAG__", nomip_flag)
         cba_new, n_cba = re.subn(
             r'(int\s+C_BaseAnimating::InternalDrawModel\s*\([^)]*\)\s*\{)',
             lambda m: cyan_eye_scope + "\n" + m.group(1) + "\n\tCSCEliteSuitCyanEyeScope _scEliteCyanEye( this );\n",
@@ -3790,7 +3917,7 @@ if os.path.exists(cba_path):
         if n_cba > 0:
             with open(cba_path, "w", encoding="utf-8") as f:
                 f.write(cba_new)
-            print("7.2/8 Textura VTF real olho azul-ciano aplicada em c_baseanimating.cpp.")
+            print("7.2/8 Textura procedural olho azul-ciano aplicada em c_baseanimating.cpp.")
 
 # 7B) Hook direto em touch.cpp para ocultar/exibir botoes Combine sem jamais deleta-los
 found_touch_texs = []
@@ -3924,6 +4051,7 @@ if missing_cm:
 if "class CModMenuFrame" not in cm_txt:
     client_all_code = textwrap.dedent(r"""
     extern void  SC_ClearEliteVMCache( void );
+    extern void  SC_EnsureCyanEliteMaterialReady( void );
     static bool  SC_GetCvarBool( const char *szName )  { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetBool() : false; }
     static int   SC_GetCvarInt( const char *szName )   { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetInt() : 0; }
     static float SC_GetCvarFloat( const char *szName ) { ConVar *v = cvar ? cvar->FindVar( szName ) : NULL; return v ? v->GetFloat() : 0.0f; }
@@ -4535,6 +4663,7 @@ if "class CModMenuFrame" not in cm_txt:
     	{
     		SC_ClearEliteVMCache();
     		SC_EnsureAllTouchButtons();
+    		SC_EnsureCyanEliteMaterialReady();
     		g_iSCCombineBtnsVis = -1;
     		g_flSCLevelReadyTime = gpGlobals->curtime + 0.45f;
     		g_flSCCampaignAskBlockUntil = 0.0f;
@@ -4572,6 +4701,7 @@ if "class CModMenuFrame" not in cm_txt:
 
     		bool bInPlay = SC_IsInActiveGame();
     		int iCampMode = SC_GetCvarInt( "mod_sc_campaign_mode" );
+    		if ( bInPlay && iCampMode == 2 ) SC_EnsureCyanEliteMaterialReady();
 
     		if ( bInPlay && iCampMode == 0 && gpGlobals->curtime >= g_flSCLevelReadyTime && gpGlobals->curtime >= g_flSCCampaignAskBlockUntil )
     		{
@@ -4627,4 +4757,4 @@ if "class CModMenuFrame" not in cm_txt:
     cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
     with open(cm_path, "w", encoding="utf-8") as f:
         f.write(cm_txt)
-print("8/8 Cliente V17 ok.")
+print("8/8 Cliente V18 ok.")
