@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Super Combine V20 + Mod Menu Patcher (HL2 Android - Warp Cannon Strider POV + Fix Alvos)
+# Super Combine V21 + Mod Menu Patcher (HL2 Android - AR2 Warp Cannon Strider POV + Fix Strider/Gunship + Fix NVG)
 
 import glob, os, re, textwrap
 
@@ -28,7 +28,7 @@ for p in glob.glob("game/**/[Ss]prite.h", recursive=True):
     break
 
 # =====================================================================
-# 1) WARP CANNON V20 (STRIDER POV: SOMBRA + ENERGIA JUNTAS ATE O DISPARO) EM weapon_ar2.h E weapon_ar2.cpp
+# 1) WARP CANNON V21 NA AR2 (SOMBRA DENSA + ENERGIA AZUL PROPORCIONAL ATE O DISPARO) EM weapon_ar2.h E weapon_ar2.cpp
 # =====================================================================
 has_native_concussive = False
 wscript_txt = ""
@@ -86,6 +86,8 @@ with open(cpp_path, "r", encoding="utf-8", errors="ignore") as f:
 txt = re.sub(r'#include\s+"[Ss]prite\.h"\s*\n?', '', txt)
 txt = re.sub(r'extern\s+void\s+CreateConcussiveBlast\s*\([^;]*\)\s*;', '', txt)
 txt = re.sub(r'#define\s+(?:WARP_|HAS_NATIVE_CONCUSSIVE)[A-Z0-9_]*[^\n]*\n?', '', txt)
+txt = re.sub(r'ConVar\s+mod_warp_cannon\s*\([^;]*\)\s*;\s*\n?', '', txt)
+txt = re.sub(r'extern\s+ConVar\s+(?:mod_super_combine|mod_sc_shield)\s*;\s*\n?', '', txt)
 
 needed_includes = [
     f'#include "{sprite_inc}"',
@@ -117,20 +119,20 @@ extern ConVar mod_super_combine;
 extern ConVar mod_sc_shield;
 
 #define WARP_CHARGE_TIME    1.55f
-#define WARP_PINCH_END      0.58f
-#define WARP_DARK_START     0.08f
-#define WARP_DARK_PEAK      0.75f
-#define WARP_BLUE_START     0.68f
-#define WARP_PHASE2_START   0.88f
-#define WARP_COOLDOWN_TIME  1.85f
-#define WARP_LIGHT_FADE     1.10f
+#define WARP_PINCH_END      0.55f
+#define WARP_DARK_START     0.05f
+#define WARP_DARK_PEAK      0.70f
+#define WARP_BLUE_START     0.56f
+#define WARP_PHASE2_START   0.82f
+#define WARP_COOLDOWN_TIME  1.45f
+#define WARP_LIGHT_FADE     0.95f
 #define WARP_BEAM_OUTER     "effects/blueblacklargebeam.vmt"
 #define WARP_BEAM_MID       "sprites/physbeam.vmt"
 #define WARP_BEAM_CORE      "sprites/laserbeam.vmt"
 #define WARP_MUZZLE_MAT     "effects/strider_muzzle.vmt"
 #define WARP_GLOW_MAT       "sprites/glow01.vmt"
 #define WARP_BLACK_MAT      "sprites/strider_blackball.vmt"
-#define WARP_BLACK_AURA_MAT "sprites/steam1.vmt"
+#define WARP_BLACK_AURA_MAT "sprites/strider_blackball.vmt"
 #define WARP_PINCH_MAT      "effects/strider_pinch_dudv.vmt"
 #define WARP_BULGE_MAT      "effects/strider_bulge_dudv.vmt"
 """) + concussive_decl
@@ -189,8 +191,8 @@ static Vector GetWarpMuzzlePos( CBasePlayer *pPlayer )
 	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
 	Vector vecMuzzle = vecSrc + ( vecForward * 26.0f ) + ( vecRight * 10.2f ) - ( vecUp * 7.0f );
 	trace_t trWall;
-	UTIL_TraceLine( vecSrc, vecMuzzle + ( vecForward * 4.5f ), MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trWall );
-	return ( trWall.fraction < 1.0f ) ? ( trWall.endpos - vecForward * 4.5f ) : vecMuzzle;
+	UTIL_TraceLine( vecSrc, vecMuzzle + ( vecForward * 5.5f ), MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trWall );
+	return ( trWall.fraction < 1.0f ) ? ( trWall.endpos - vecForward * 5.5f ) : vecMuzzle;
 }
 
 void CWeaponAR2::SecondaryAttack( void )
@@ -250,55 +252,55 @@ void CWeaponAR2::UpdateWarpCannonEffects( void )
 			if ( flElapsed >= WARP_PINCH_END ) { UTIL_Remove( m_hWarpPinchSprite.Get() ); m_hWarpPinchSprite = NULL; }
 			else { CSprite *p = static_cast<CSprite*>( m_hWarpPinchSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.2f ); p->SetScale( 0.085f - clamp( flElapsed / WARP_PINCH_END, 0.0f, 1.0f ) * 0.070f ); }
 		}
-		// Sombra escura profunda: cresce forte e PERMANECE JUNTO com a energia azul ate o disparo (igual POV do Strider)
+		// Sombra negra dupla (strider_blackball) grande, profunda e SEMPRE ativa junto com a energia azul ate o disparo
 		if ( flElapsed >= WARP_DARK_START )
 		{
 			if ( !m_bWarpDarkStarted )
 			{
 				m_bWarpDarkStarted = true;
-				CSprite *pBA = CSprite::SpriteCreate( WARP_BLACK_AURA_MAT, vecMuzzle + vecForward * 3.8f, false );
-				if ( pBA ) { pBA->SetMoveType( MOVETYPE_NONE ); pBA->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pBA->SetTransparency( kRenderTransTexture, 2, 4, 14, 35, kRenderFxNone ); pBA->SetBrightness( 35 ); pBA->SetScale( 0.14f ); m_hWarpBlackAuraSprite = pBA; }
-				CSprite *pB = CSprite::SpriteCreate( WARP_BLACK_MAT, vecMuzzle + vecForward * 3.0f, false );
-				if ( pB ) { pB->SetMoveType( MOVETYPE_NONE ); pB->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pB->SetTransparency( kRenderTransTexture, 2, 4, 16, 45, kRenderFxNone ); pB->SetBrightness( 45 ); pB->SetScale( 0.08f ); m_hWarpBlackSprite = pB; }
+				CSprite *pBA = CSprite::SpriteCreate( WARP_BLACK_AURA_MAT, vecMuzzle + vecForward * 4.6f, false );
+				if ( pBA ) { pBA->SetMoveType( MOVETYPE_NONE ); pBA->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pBA->SetTransparency( kRenderTransTexture, 0, 0, 0, 55, kRenderFxNone ); pBA->SetBrightness( 55 ); pBA->SetScale( 0.22f ); m_hWarpBlackAuraSprite = pBA; }
+				CSprite *pB = CSprite::SpriteCreate( WARP_BLACK_MAT, vecMuzzle + vecForward * 3.8f, false );
+				if ( pB ) { pB->SetMoveType( MOVETYPE_NONE ); pB->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pB->SetTransparency( kRenderTransTexture, 0, 0, 0, 75, kRenderFxNone ); pB->SetBrightness( 75 ); pB->SetScale( 0.14f ); m_hWarpBlackSprite = pB; }
 			}
-			float flCS = 0.08f, flAS = 0.14f; int iCA = 45, iAA = 35;
+			float flCS = 0.14f, flAS = 0.22f; int iCA = 75, iAA = 55;
 			if ( flElapsed <= WARP_DARK_PEAK )
 			{
 				float f = clamp( (flElapsed - WARP_DARK_START) / (WARP_DARK_PEAK - WARP_DARK_START), 0.0f, 1.0f );
-				flCS = 0.08f + f * 0.36f;
-				flAS = 0.14f + f * 0.58f;
-				iCA = (int)( 45.0f + f * 210.0f );
-				iAA = (int)( 35.0f + f * 190.0f );
+				flCS = 0.14f + f * 0.64f;
+				flAS = 0.22f + f * 0.93f;
+				iCA = (int)( 75.0f + f * 180.0f );
+				iAA = (int)( 55.0f + f * 185.0f );
 			}
 			else
 			{
 				float f = clamp( (flElapsed - WARP_DARK_PEAK) / (WARP_CHARGE_TIME - WARP_DARK_PEAK), 0.0f, 1.0f );
-				flCS = 0.44f + f * 0.08f;
-				flAS = 0.72f + f * 0.12f;
-				iCA = (int)( 255.0f - f * 20.0f );
-				iAA = (int)( 225.0f - f * 30.0f );
+				flCS = 0.78f + f * 0.14f;
+				flAS = 1.15f + f * 0.17f;
+				iCA = 255;
+				iAA = 240;
 			}
-			if ( m_hWarpBlackAuraSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackAuraSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 3.8f ); p->SetScale( flAS ); p->SetTransparency( kRenderTransTexture, 2, 4, 14, iAA, kRenderFxNone ); p->SetBrightness( iAA ); }
-			if ( m_hWarpBlackSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 3.0f ); p->SetScale( flCS ); p->SetTransparency( kRenderTransTexture, 2, 4, 16, iCA, kRenderFxNone ); p->SetBrightness( iCA ); }
+			if ( m_hWarpBlackAuraSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackAuraSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 4.6f ); p->SetScale( flAS ); p->SetTransparency( kRenderTransTexture, 0, 0, 0, iAA, kRenderFxNone ); p->SetBrightness( iAA ); }
+			if ( m_hWarpBlackSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 3.8f ); p->SetScale( flCS ); p->SetTransparency( kRenderTransTexture, 0, 0, 0, iCA, kRenderFxNone ); p->SetBrightness( iCA ); }
 		}
-		// Energia azul carregando DENTRO da sombra com proporcao fiel ao Strider (sem estourar a tela)
+		// Energia azul profunda (royal blue) florescendo DENTRO da sombra negra (menor que a borda escura, igual POV do Strider)
 		if ( flElapsed >= WARP_BLUE_START )
 		{
 			if ( !m_bWarpBlueStarted )
 			{
 				m_bWarpBlueStarted = true;
-				CSprite *pH = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + vecForward * 2.1f, false );
-				if ( pH ) { pH->SetMoveType( MOVETYPE_NONE ); pH->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pH->SetTransparency( kRenderTransAdd, 28, 56, 255, 18, kRenderFxNoDissipation ); pH->SetBrightness( 18 ); pH->SetScale( 0.24f ); m_hWarpHaloSprite = pH; }
-				CSprite *pMH = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + vecForward * 1.4f, false );
-				if ( pMH ) { pMH->SetMoveType( MOVETYPE_NONE ); pMH->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pMH->SetTransparency( kRenderTransAdd, 72, 128, 255, 20, kRenderFxNoDissipation ); pMH->SetBrightness( 20 ); pMH->SetScale( 0.12f ); m_hWarpMidHaloSprite = pMH; }
+				CSprite *pH = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + vecForward * 2.4f, false );
+				if ( pH ) { pH->SetMoveType( MOVETYPE_NONE ); pH->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pH->SetTransparency( kRenderTransAdd, 16, 36, 255, 16, kRenderFxNoDissipation ); pH->SetBrightness( 16 ); pH->SetScale( 0.15f ); m_hWarpHaloSprite = pH; }
+				CSprite *pMH = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + vecForward * 1.6f, false );
+				if ( pMH ) { pMH->SetMoveType( MOVETYPE_NONE ); pMH->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pMH->SetTransparency( kRenderTransAdd, 48, 102, 255, 18, kRenderFxNoDissipation ); pMH->SetBrightness( 18 ); pMH->SetScale( 0.08f ); m_hWarpMidHaloSprite = pMH; }
 				CBaseEntity *pL = CreateEntityByName( "light_dynamic" );
-				if ( pL ) { pL->SetAbsOrigin( vecMuzzle + vecForward * 10.0f ); pL->KeyValue( "_light", "26 64 255 255" ); pL->KeyValue( "distance", "90" ); pL->KeyValue( "brightness", "1" ); pL->KeyValue( "style", "0" ); DispatchSpawn( pL ); pL->Activate(); pL->AcceptInput( "TurnOn", this, this, variant_t(), 0 ); m_hWarpLight = pL; }
+				if ( pL ) { pL->SetAbsOrigin( vecMuzzle + vecForward * 10.0f ); pL->KeyValue( "_light", "22 54 255 255" ); pL->KeyValue( "distance", "85" ); pL->KeyValue( "brightness", "1" ); pL->KeyValue( "style", "0" ); DispatchSpawn( pL ); pL->Activate(); pL->AcceptInput( "TurnOn", this, this, variant_t(), 0 ); m_hWarpLight = pL; }
 			}
 			float f = clamp( (flElapsed - WARP_BLUE_START) / (WARP_CHARGE_TIME - WARP_BLUE_START), 0.0f, 1.0f );
-			int iHBr  = (int)( 18.0f + clamp( f * 1.65f, 0.0f, 1.0f ) * 212.0f );
-			int iMHBr = (int)( 20.0f + clamp( f * 1.85f, 0.0f, 1.0f ) * 225.0f );
-			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.1f ); p->SetScale( 0.24f + f * 0.80f ); p->SetBrightness( iHBr ); }
-			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.4f ); p->SetScale( 0.12f + f * 0.36f ); p->SetBrightness( iMHBr ); }
+			int iHBr  = (int)( 16.0f + clamp( f * 1.55f, 0.0f, 1.0f ) * 224.0f );
+			int iMHBr = (int)( 18.0f + clamp( f * 1.75f, 0.0f, 1.0f ) * 232.0f );
+			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.4f ); p->SetScale( 0.15f + f * 0.73f ); p->SetBrightness( iHBr ); }
+			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.6f ); p->SetScale( 0.08f + f * 0.34f ); p->SetBrightness( iMHBr ); }
 			if ( m_hWarpLight.Get() ) m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + vecForward * 10.0f );
 		}
 		if ( flElapsed >= WARP_PHASE2_START )
@@ -307,20 +309,20 @@ void CWeaponAR2::UpdateWarpCannonEffects( void )
 			if ( !m_bWarpPhase2Started )
 			{
 				m_bWarpPhase2Started = true;
-				CSprite *pFl = CSprite::SpriteCreate( WARP_MUZZLE_MAT, vecMuzzle + vecForward * 0.7f, false );
-				if ( pFl ) { pFl->SetMoveType( MOVETYPE_NONE ); pFl->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pFl->SetTransparency( kRenderTransAdd, 115, 180, 255, 60, kRenderFxNoDissipation ); pFl->SetBrightness( 60 ); pFl->SetScale( 0.08f ); m_hWarpChargeSprite = pFl; }
+				CSprite *pFl = CSprite::SpriteCreate( WARP_MUZZLE_MAT, vecMuzzle + vecForward * 0.9f, false );
+				if ( pFl ) { pFl->SetMoveType( MOVETYPE_NONE ); pFl->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pFl->SetTransparency( kRenderTransAdd, 130, 185, 255, 50, kRenderFxNoDissipation ); pFl->SetBrightness( 50 ); pFl->SetScale( 0.06f ); m_hWarpChargeSprite = pFl; }
 				CSprite *pC = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle, false );
-				if ( pC ) { pC->SetMoveType( MOVETYPE_NONE ); pC->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pC->SetTransparency( kRenderTransAdd, 255, 255, 255, 70, kRenderFxNoDissipation ); pC->SetBrightness( 70 ); pC->SetScale( 0.07f ); m_hWarpCoreSprite = pC; }
+				if ( pC ) { pC->SetMoveType( MOVETYPE_NONE ); pC->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pC->SetTransparency( kRenderTransAdd, 255, 255, 255, 65, kRenderFxNoDissipation ); pC->SetBrightness( 65 ); pC->SetScale( 0.05f ); m_hWarpCoreSprite = pC; }
 				Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecAim = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT ); trace_t tr;
 				UTIL_TraceLine( vecSrc, vecSrc + vecAim * MAX_TRACE_LENGTH, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
-				CBeam *pG = CBeam::BeamCreate( WARP_BEAM_CORE, 0.20f );
-				if ( pG ) { pG->PointsInit( vecMuzzle, tr.endpos ); pG->SetColor( 135, 195, 255 ); pG->SetBrightness( 155 ); pG->SetNoise( 0.0f ); pG->SetEndWidth( 0.24f ); m_hWarpGuideBeam = pG; }
+				CBeam *pG = CBeam::BeamCreate( WARP_BEAM_CORE, 0.18f );
+				if ( pG ) { pG->PointsInit( vecMuzzle, tr.endpos ); pG->SetColor( 90, 150, 255 ); pG->SetBrightness( 160 ); pG->SetNoise( 0.0f ); pG->SetEndWidth( 0.22f ); m_hWarpGuideBeam = pG; }
 			}
-			int iFBr = (int)( 60.0f + clamp( f * 1.9f, 0.0f, 1.0f ) * 195.0f );
-			int iCBr = (int)( 70.0f + clamp( f * 2.0f, 0.0f, 1.0f ) * 185.0f );
-			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 0.7f ); p->SetScale( 0.08f + f * 0.20f ); p->SetBrightness( iFBr ); }
-			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.07f + f * 0.17f ); p->SetBrightness( iCBr ); }
-			if ( m_hWarpGuideBeam.Get() ) { Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecAim = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT ); trace_t tr; UTIL_TraceLine( vecSrc, vecSrc + vecAim * MAX_TRACE_LENGTH, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr ); CBeam *pG = static_cast<CBeam*>( m_hWarpGuideBeam.Get() ); pG->SetStartPos( vecMuzzle ); pG->SetEndPos( tr.endpos ); pG->SetWidth( 0.20f + f * 0.14f ); pG->SetEndWidth( 0.24f + f * 0.16f ); }
+			int iFBr = (int)( 50.0f + clamp( f * 1.9f, 0.0f, 1.0f ) * 205.0f );
+			int iCBr = (int)( 65.0f + clamp( f * 2.0f, 0.0f, 1.0f ) * 190.0f );
+			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 0.9f ); p->SetScale( 0.06f + f * 0.18f ); p->SetBrightness( iFBr ); }
+			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.05f + f * 0.14f ); p->SetBrightness( iCBr ); }
+			if ( m_hWarpGuideBeam.Get() ) { Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecAim = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT ); trace_t tr; UTIL_TraceLine( vecSrc, vecSrc + vecAim * MAX_TRACE_LENGTH, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr ); CBeam *pG = static_cast<CBeam*>( m_hWarpGuideBeam.Get() ); pG->SetStartPos( vecMuzzle ); pG->SetEndPos( tr.endpos ); pG->SetWidth( 0.18f + f * 0.12f ); pG->SetEndWidth( 0.22f + f * 0.14f ); }
 		}
 	}
 	else if ( m_flWarpCooldownEnd > 0.0f )
@@ -329,16 +331,16 @@ void CWeaponAR2::UpdateWarpCannonEffects( void )
 		if ( flR <= 0.0f ) { m_flWarpCooldownEnd = 0.0f; StopWarpChargeEffect(); }
 		else
 		{
-			flR = clamp( flR, 0.0f, 1.0f ); float flC = flR * ( 0.35f + 0.65f * flR );
-			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.1f ); p->SetScale( 0.08f + flC * 0.90f ); p->SetBrightness( (int)( 220.0f * flC ) ); }
-			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.4f ); p->SetScale( 0.04f + flC * 0.42f ); p->SetBrightness( (int)( 235.0f * flC ) ); }
-			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 0.7f ); p->SetScale( 0.03f + flC * 0.24f ); p->SetBrightness( (int)( 245.0f * flC ) ); }
-			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.03f + flC * 0.20f ); p->SetBrightness( (int)( 255.0f * flC ) ); }
+			flR = clamp( flR, 0.0f, 1.0f ); float flC = flR * ( 0.30f + 0.70f * flR );
+			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.4f ); p->SetScale( 0.05f + flC * 0.76f ); p->SetBrightness( (int)( 230.0f * flC ) ); }
+			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.6f ); p->SetScale( 0.03f + flC * 0.38f ); p->SetBrightness( (int)( 240.0f * flC ) ); }
+			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 0.9f ); p->SetScale( 0.02f + flC * 0.22f ); p->SetBrightness( (int)( 245.0f * flC ) ); }
+			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.02f + flC * 0.18f ); p->SetBrightness( (int)( 255.0f * flC ) ); }
 			if ( m_hWarpLight.Get() )
 			{
 				float flSF = WARP_COOLDOWN_TIME - flTL;
 				if ( flSF >= WARP_LIGHT_FADE ) { UTIL_Remove( m_hWarpLight.Get() ); m_hWarpLight = NULL; }
-				else { m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + vecForward * 10.0f ); variant_t vD; vD.SetFloat( 90.0f * ( 1.0f - clamp( flSF / WARP_LIGHT_FADE, 0.0f, 1.0f ) ) ); m_hWarpLight.Get()->AcceptInput( "distance", this, this, vD, 0 ); }
+				else { m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + vecForward * 10.0f ); variant_t vD; vD.SetFloat( 85.0f * ( 1.0f - clamp( flSF / WARP_LIGHT_FADE, 0.0f, 1.0f ) ) ); m_hWarpLight.Get()->AcceptInput( "distance", this, this, vD, 0 ); }
 			}
 		}
 	}
@@ -407,7 +409,7 @@ void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
 txt = txt.rstrip() + "\n\n" + warp_toggle_code + "\n"
 with open(cpp_path, "w", encoding="utf-8") as f:
     f.write(txt)
-print("1/8 weapon_ar2 ok.")
+print("1/8 weapon_ar2 V21 ok.")
 
 # =====================================================================
 # 2) INFINITE AMMO 1 & 2 + BLOQUEIO DE TIRO NO ESCUDO
@@ -837,22 +839,20 @@ for ch_path in sorted(set(charger_files)):
         print("4/8 Suit Charger ok:", ch_path)
 
 # =====================================================================
-# 4.5) HOOK CIRURGICO EM npc_strider.cpp E npc_combinegunship.cpp (ALVOS V19)
+# 4.5) HOOK SEGURO PARA APC/TORRETAS EM npc_strider.cpp E npc_combinegunship.cpp (V21)
 # =====================================================================
 strider_cpp = "game/server/hl2/npc_strider.cpp"
 if os.path.exists(strider_cpp):
     with open(strider_cpp, "r", encoding="utf-8", errors="ignore") as f:
         st_txt = f.read()
-    st_changed = False
     if "sc_summon_strider" not in st_txt:
         def _st_valid_repl(m):
             p = m.group(2)
             return (
                 m.group(1) + "\n"
-                f'\tif ( FStrEq( STRING( GetEntityName() ), "sc_summon_strider" ) )\n'
+                f'\tif ( FStrEq( STRING( GetEntityName() ), "sc_summon_strider" ) && {p} && {p} != this && !{p}->IsPlayer() && {p}->IsAlive() && {p}->m_takedamage != DAMAGE_NO && IRelationType( {p} ) == D_HT )\n'
                 '\t{\n'
-                f'\t\tif ( !{p} || !{p}->IsAlive() || {p}->IsPlayer() ) return false;\n'
-                f'\t\tif ( {p}->m_takedamage != DAMAGE_NO && IRelationType( {p} ) == D_HT ) return true;\n'
+                f'\t\tif ( FClassnameIs( {p}, "prop_vehicle_apc" ) || Q_strnicmp( {p}->GetClassname(), "func_tank", 9 ) == 0 ) return true;\n'
                 '\t}\n'
             )
         st_new, n_st = re.subn(
@@ -860,31 +860,9 @@ if os.path.exists(strider_cpp):
             _st_valid_repl, st_txt, count=1
         )
         if n_st > 0:
-            st_txt = st_new
-            st_changed = True
-            print("4.5/8 npc_strider.cpp IsValidEnemy hook ok.")
-
-        st_h_txt = open("game/server/hl2/npc_strider.h", "r", encoding="utf-8", errors="ignore").read() if os.path.exists("game/server/hl2/npc_strider.h") else ""
-        if "m_hCannonTarget" in (st_txt + st_h_txt):
-            st_cannon_hook = (
-                '\tif ( FStrEq( STRING( GetEntityName() ), "sc_summon_strider" ) && GetEnemy() && GetEnemy()->IsAlive() && m_hCannonTarget.Get() == NULL )\n'
-                '\t{\n'
-                '\t\tCBaseEntity *_scEn = GetEnemy();\n'
-                '\t\tif ( FClassnameIs( _scEn, "prop_vehicle_apc" ) || FClassnameIs( _scEn, "npc_helicopter" ) || FClassnameIs( _scEn, "npc_strider" ) || FClassnameIs( _scEn, "npc_combinegunship" ) || FClassnameIs( _scEn, "npc_antlionguard" ) || Q_strnicmp( _scEn->GetClassname(), "func_tank", 9 ) == 0 )\n'
-                '\t\t\tm_hCannonTarget = _scEn;\n'
-                '\t}\n'
-            )
-            st_new2, n_st2 = re.subn(
-                r'(void\s+CNPC_Strider::PrescheduleThink\s*\([^)]*\)\s*\{)',
-                r'\1\n' + st_cannon_hook, st_txt, count=1
-            )
-            if n_st2 > 0:
-                st_txt = st_new2
-                st_changed = True
-                print("4.5/8 npc_strider.cpp Warp Cannon heavy target hook ok.")
-    if st_changed:
-        with open(strider_cpp, "w", encoding="utf-8") as f:
-            f.write(st_txt)
+            with open(strider_cpp, "w", encoding="utf-8") as f:
+                f.write(st_new)
+            print("4.5/8 npc_strider.cpp IsValidEnemy (APC/Tank only) hook ok.")
 
 gunship_cpp = "game/server/hl2/npc_combinegunship.cpp"
 if os.path.exists(gunship_cpp):
@@ -895,10 +873,9 @@ if os.path.exists(gunship_cpp):
             p = m.group(2)
             return (
                 m.group(1) + "\n"
-                f'\tif ( FStrEq( STRING( GetEntityName() ), "sc_summon_gunship" ) )\n'
+                f'\tif ( FStrEq( STRING( GetEntityName() ), "sc_summon_gunship" ) && {p} && {p} != this && !{p}->IsPlayer() && {p}->IsAlive() && {p}->m_takedamage != DAMAGE_NO && IRelationType( {p} ) == D_HT )\n'
                 '\t{\n'
-                f'\t\tif ( !{p} || !{p}->IsAlive() || {p}->IsPlayer() ) return false;\n'
-                f'\t\tif ( {p}->m_takedamage != DAMAGE_NO && IRelationType( {p} ) == D_HT ) return true;\n'
+                f'\t\tif ( FClassnameIs( {p}, "prop_vehicle_apc" ) || Q_strnicmp( {p}->GetClassname(), "func_tank", 9 ) == 0 ) return true;\n'
                 '\t}\n'
             )
         gs_new, n_gs = re.subn(
@@ -908,7 +885,7 @@ if os.path.exists(gunship_cpp):
         if n_gs > 0:
             with open(gunship_cpp, "w", encoding="utf-8") as f:
                 f.write(gs_new)
-            print("4.5/8 npc_combinegunship.cpp IsValidEnemy hook ok.")
+            print("4.5/8 npc_combinegunship.cpp IsValidEnemy (APC/Tank only) hook ok.")
 
 # =====================================================================
 # 5) SERVIDOR: IA REBELDE (SEGUIR + SAIR DA FRENTE) + RECALL + ESCUDO V9
@@ -1029,21 +1006,8 @@ blocks_los_call = 'SetBlocksLOS( false );' if has_blocks_los else ''
 has_set_playback = os.path.exists("game/server/baseanimating.h") and ("SetPlaybackRate(" in open("game/server/baseanimating.h", "r", encoding="utf-8", errors="ignore").read())
 suit_playback_call = 'pAnim->SetPlaybackRate( 0.0f );' if has_set_playback else 'pAnim->m_flPlaybackRate = 0.0f;'
 
-class_hdr_txt = ""
-for ch_f in ("game/shared/shareddefs.h", "game/server/ai_basenpc.h", "game/shared/hl2/hl2_shareddefs.h", "game/server/hl2/hl2_gamerules.h"):
-    if os.path.exists(ch_f):
-        class_hdr_txt += open(ch_f, "r", encoding="utf-8", errors="ignore").read() + "\n"
-
-_friendly_classes = ["CLASS_PLAYER", "CLASS_PLAYER_ALLY", "CLASS_PLAYER_ALLY_VITAL", "CLASS_CITIZEN_REBEL", "CLASS_CITIZEN_PASSIVE", "CLASS_VORTIGAUNT", "CLASS_HACKED_ROLLERMINE"]
-_hostile_classes  = ["CLASS_COMBINE", "CLASS_METROPOLICE", "CLASS_COMBINE_GUNSHIP", "CLASS_MANHACK", "CLASS_MILITARY", "CLASS_PROTOSNIPER", "CLASS_ZOMBIE", "CLASS_HEADCRAB", "CLASS_ANTLION", "CLASS_STALKER", "CLASS_BARNACLE"]
-_cls_lines = []
-for _c in _friendly_classes:
-    if re.search(rf'\b{_c}\b', class_hdr_txt):
-        _cls_lines.append(f'\tpSum->AddClassRelationship( {_c}, D_LI, 90 );')
-for _c in _hostile_classes:
-    if re.search(rf'\b{_c}\b', class_hdr_txt):
-        _cls_lines.append(f'\tpSum->AddClassRelationship( {_c}, D_HT, 50 );')
-sc_class_rel_lines = "\n".join(_cls_lines)
+# Apenas entidades individuais recebem D_HT/D_LI em SC_SyncSummonRelations para nunca fazer Strider/Gunship odiarem a propria classe
+sc_class_rel_lines = ""
 sc_concussive_decl = (
     "#define SC_HAS_NATIVE_CONCUSSIVE_BLAST 1\n"
     "extern void CreateConcussiveBlast( const Vector &origin, const Vector &surfaceNormal, CBaseEntity *pOwner, float magnitude );"
@@ -1053,7 +1017,7 @@ sc_concussive_decl = (
 
 sc_server_impl = textwrap.dedent(r"""
 // =========================================================================
-// SUPER COMBINE V20 SERVER: WARP CANNON STRIDER POV + FIX ALVOS STRIDER/GUNSHIP + OLHO CIANO
+// SUPER COMBINE V21 SERVER: FIX COMBATE STRIDER/GUNSHIP + APC + BELLY CANNON + OLHO CIANO
 // =========================================================================
 __SC_CONCUSSIVE_DECL__
 
@@ -1741,6 +1705,7 @@ static Vector SC_GetGunshipBellyPos( CBaseEntity *pGunship )
 static void SC_ApplySummonClassRelations( CAI_BaseNPC *pSum, CBasePlayer *pPlayer )
 {
 	if ( !pSum ) return;
+	pSum->AddEntityRelationship( pSum, D_LI, 99 );
 	if ( pPlayer ) pSum->AddEntityRelationship( pPlayer, D_LI, 99 );
 __SC_CLASS_REL_LINES__
 }
@@ -1894,7 +1859,7 @@ static void SC_FireGunshipBellyCannon( CBaseEntity *pGunship, CBasePlayer *pPlay
 	UTIL_ScreenShake( tr.endpos, 22.0f, 150.0f, 1.3f, 1200.0f, SHAKE_START );
 
 	SC_StopBellyEffects( idx, false );
-	b.flCooldownEnd = gpGlobals->curtime + 9.0f;
+	b.flCooldownEnd = gpGlobals->curtime + 12.0f;
 	int iNextTr = ( g_SCSummons[idx].iTrackIdx + 1 ) % SC_NUM_GS_TRACKS;
 	g_SCSummons[idx].iTrackIdx = iNextTr;
 	SC_SendEntityInputStr( pGunship, pPlayer, "SetTrack", s_szSCGsTrackNames[iNextTr] );
@@ -2063,10 +2028,7 @@ static void SC_UpdateGunshipBellyAI( CBasePlayer *pPlayer )
 			Vector vecTgt = pTgt->WorldSpaceCenter();
 			Vector vecHover = SC_ComputeGunshipHoverPos( pGunship, pTgt );
 			if ( g_hSCGunshipDiveTrack.Get() )
-			{
 				g_hSCGunshipDiveTrack.Get()->SetAbsOrigin( vecHover );
-				SC_SendEntityInputStr( pGunship, pPlayer, "SetTrack", "sc_gs_pt_dive" );
-			}
 
 			Vector vecDelta = vecTgt - vecGsPos;
 			float flDist2D = vecDelta.Length2D();
@@ -2108,7 +2070,7 @@ static void SC_UpdateGunshipBellyAI( CBasePlayer *pPlayer )
 		CBaseEntity *pUnderTarget = NULL;
 		float flBestUnderD2 = 275.0f * 275.0f;
 		CBaseEntity *pAdvanceTarget = NULL;
-		float flBestAdvD2 = 2400.0f * 2400.0f;
+		float flBestAdvD2 = 1350.0f * 1350.0f;
 
 		CBaseEntity *pOrderTgt = g_hSCOrderTarget.Get();
 		CBaseEntity *pCurEnemy = pNpc->GetEnemy();
@@ -2340,15 +2302,15 @@ static void SC_SyncSummonRelations( CBasePlayer *pPlayer )
 	CBaseEntity *pOrderTarget = g_hSCOrderTarget.Get();
 	if ( pOrderTarget && !SC_IsTargetStillAlive( pOrderTarget ) ) { g_hSCOrderTarget = NULL; pOrderTarget = NULL; }
 
-	CBaseEntity *bestVis[SC_MAX_SUMMON_ENTS];
-	float bestVisScore[SC_MAX_SUMMON_ENTS];
-	CBaseEntity *bestNear[SC_MAX_SUMMON_ENTS];
-	float bestNearScore[SC_MAX_SUMMON_ENTS];
+	CBaseEntity *bestVisNpc[SC_MAX_SUMMON_ENTS];
+	float bestVisNpcD2[SC_MAX_SUMMON_ENTS];
+	CBaseEntity *bestVisVeh[SC_MAX_SUMMON_ENTS];
+	float bestVisVehD2[SC_MAX_SUMMON_ENTS];
 	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
 	{
-		float flMaxR = ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) ? 4200.0f : 2400.0f;
-		bestVis[i] = NULL; bestVisScore[i] = flMaxR * flMaxR;
-		bestNear[i] = NULL; bestNearScore[i] = flMaxR * flMaxR;
+		float flMaxR = ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) ? 3600.0f : 2200.0f;
+		bestVisNpc[i] = NULL; bestVisNpcD2[i] = flMaxR * flMaxR;
+		bestVisVeh[i] = NULL; bestVisVehD2[i] = ( 2800.0f * 2800.0f );
 	}
 
 	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
@@ -2362,7 +2324,6 @@ static void SC_SyncSummonRelations( CBasePlayer *pPlayer )
 
 		if ( pOther && FClassnameIs( pEnt, "npc_apcdriver" ) )
 		{
-			// Evita mirar no motorista invisivel dentro do APC (miramos diretamente no prop_vehicle_apc)
 			for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
 			{
 				CBaseEntity *pSE = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pSum = pSE ? pSE->MyNPCPointer() : NULL;
@@ -2376,7 +2337,6 @@ static void SC_SyncSummonRelations( CBasePlayer *pPlayer )
 		}
 
 		bool bHostile = SC_IsHostileToPlayer( pPlayer, pEnt );
-		bool bHeavy = SC_IsHeavyTarget( pEnt );
 		Vector vecTargetPos = pEnt->WorldSpaceCenter();
 
 		for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
@@ -2388,22 +2348,23 @@ static void SC_SyncSummonRelations( CBasePlayer *pPlayer )
 				pSum->AddEntityRelationship( pEnt, D_HT, 99 );
 				if ( pOther ) pOther->AddEntityRelationship( pSum, D_HT, 85 );
 
-				float flMaxR = ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) ? 4200.0f : 2400.0f;
+				float flMaxR = ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) ? 3600.0f : 2200.0f;
 				float flD2 = ( pSum->GetAbsOrigin() - vecTargetPos ).LengthSqr();
 				if ( pEnt == pOrderTarget || flD2 < ( flMaxR * flMaxR ) )
 				{
 					pSum->UpdateEnemyMemory( pEnt, vecTargetPos );
-					float flScore = flD2;
-					if ( ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) && bHeavy ) flScore *= 0.65f;
-					if ( flScore < bestNearScore[i] )
+					if ( pOther )
 					{
-						bestNearScore[i] = flScore;
-						bestNear[i] = pEnt;
+						if ( flD2 < bestVisNpcD2[i] && ( pSum->FVisible( pOther ) || SC_CanSummonSeeTarget( pSum, pOther ) ) )
+						{
+							bestVisNpcD2[i] = flD2;
+							bestVisNpc[i] = pOther;
+						}
 					}
-					if ( flScore < bestVisScore[i] && SC_CanSummonSeeTarget( pSum, pEnt ) )
+					else if ( bIsVehTank && flD2 < bestVisVehD2[i] && SC_CanSummonSeeTarget( pSum, pEnt ) )
 					{
-						bestVisScore[i] = flScore;
-						bestVis[i] = pEnt;
+						bestVisVehD2[i] = flD2;
+						bestVisVeh[i] = pEnt;
 					}
 				}
 			}
@@ -2421,41 +2382,41 @@ static void SC_SyncSummonRelations( CBasePlayer *pPlayer )
 		CBaseEntity *pSE = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pSum = pSE ? pSE->MyNPCPointer() : NULL;
 		if ( !pSum || !pSum->IsAlive() ) continue;
 		CBaseEntity *pCurEn = pSum->GetEnemy();
-		if ( pCurEn && !SC_IsTargetStillAlive( pCurEn ) )
+		if ( pCurEn && ( !SC_IsTargetStillAlive( pCurEn ) || pCurEn == pSE || pCurEn == pPlayer ) )
 		{
 			pSum->SetEnemy( NULL );
 			pCurEn = NULL;
 		}
 
-		CBaseEntity *pDesired = NULL;
+		CBaseEntity *pBestVis = bestVisNpc[i] ? bestVisNpc[i] : bestVisVeh[i];
+
 		if ( pOrderTarget )
 		{
-			pDesired = ( SC_CanSummonSeeTarget( pSum, pOrderTarget ) || !bestVis[i] ) ? pOrderTarget : bestVis[i];
+			CBaseEntity *pDesired = ( SC_CanSummonSeeTarget( pSum, pOrderTarget ) || !pBestVis ) ? pOrderTarget : pBestVis;
+			if ( pCurEn != pDesired )
+			{
+				pSum->SetEnemy( pDesired );
+				pSum->UpdateEnemyMemory( pDesired, pDesired->WorldSpaceCenter() );
+				pCurEn = pDesired;
+			}
 		}
-		else if ( bestVis[i] )
+		else if ( pBestVis )
 		{
-			if ( !pCurEn || ( pCurEn != bestVis[i] && !SC_CanSummonSeeTarget( pSum, pCurEn ) ) )
-				pDesired = bestVis[i];
-		}
-		else if ( bestNear[i] && !pCurEn )
-		{
-			pDesired = bestNear[i];
+			if ( !pCurEn || ( pCurEn != pBestVis && !SC_CanSummonSeeTarget( pSum, pCurEn ) ) )
+			{
+				pSum->SetEnemy( pBestVis );
+				pSum->UpdateEnemyMemory( pBestVis, pBestVis->WorldSpaceCenter() );
+				pCurEn = pBestVis;
+			}
 		}
 
-		if ( pDesired && pCurEn != pDesired )
-		{
-			pSum->SetEnemy( pDesired );
-			pSum->UpdateEnemyMemory( pDesired, pDesired->WorldSpaceCenter() );
-			pCurEn = pDesired;
-		}
-
-		// Se o Strider estiver enfrentando APC/Helicoptero/alvo pesado com targetname, dispara o Warp Cannon nativo
+		// Se o Strider estiver mirando um alvo pesado (APC/Helicoptero/Strider/Gunship) com nome no mapa, usa o Warp Cannon nativo
 		if ( g_SCSummons[i].iType == 2 && pCurEn && SC_IsHeavyTarget( pCurEn ) && SC_CanSummonSeeTarget( pSum, pCurEn ) )
 		{
 			const char *szTgtName = STRING( pCurEn->GetEntityName() );
 			if ( szTgtName && szTgtName[0] && gpGlobals->curtime >= g_SCSummons[i].flNextYieldTime )
 			{
-				g_SCSummons[i].flNextYieldTime = gpGlobals->curtime + 6.5f;
+				g_SCSummons[i].flNextYieldTime = gpGlobals->curtime + 8.0f;
 				SC_SendEntityInputStr( pSE, pPlayer, "SetCannonTarget", szTgtName );
 			}
 		}
@@ -2596,18 +2557,18 @@ static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = 
 			if ( !g_bSCHasOrder && pEn && SC_IsTargetStillAlive( pEn ) )
 			{
 				Vector vecToEn = pEn->WorldSpaceCenter() - vecAnchor;
-				if ( vecToEn.Length2D() < 2400.0f )
+				if ( vecToEn.Length2D() < 2200.0f )
 					vecStCenter = vecAnchor + vecToEn * 0.35f;
 			}
 			float flVel2D = pNPC->GetAbsVelocity().Length2D();
 			float flMoved = ( pNPC->GetAbsOrigin() - g_SCSummons[i].vecLastPos ).Length2D();
 			g_SCSummons[i].vecLastPos = pNPC->GetAbsOrigin();
-			if ( !bVisCombat && flVel2D < 16.0f && flMoved < 10.0f ) g_SCSummons[i].flStuckTime += 0.45f;
+			if ( !bVisCombat && flVel2D < 14.0f && flMoved < 10.0f ) g_SCSummons[i].flStuckTime += 0.45f;
 			else g_SCSummons[i].flStuckTime = 0.0f;
 
 			float flAnchorDist = ( pNPC->GetAbsOrigin() - vecStCenter ).Length2D();
-			bool bFarFromAnchor = bVisCombat ? ( flAnchorDist > 1250.0f ) : ( flAnchorDist > 450.0f );
-			bool bNeedPathKick = bImmediateOrder || ( gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime && ( ( !bVisCombat && g_SCSummons[i].flStuckTime >= 2.6f ) || bFarFromAnchor ) );
+			bool bFarFromAnchor = bVisCombat ? ( flAnchorDist > 1600.0f ) : ( flAnchorDist > 550.0f );
+			bool bNeedPathKick = bImmediateOrder || ( gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime && ( ( !bVisCombat && g_SCSummons[i].flStuckTime >= 3.2f ) || bFarFromAnchor ) );
 			if ( bNeedPathKick )
 			{
 				SC_EnsureStriderTracks( pPlayer );
@@ -2618,7 +2579,7 @@ static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = 
 				SC_SendEntityInputStr( pEnt, pPlayer, "SetTargetPath", s_szSCStTrackNames[iNextTr] );
 				g_SCSummons[i].vecLastGoal = vecStCenter;
 				g_SCSummons[i].flStuckTime = 0.0f;
-				g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 4.0f;
+				g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 5.0f;
 			}
 		}
 		else if ( g_SCSummons[i].iType == 3 )
@@ -2628,16 +2589,16 @@ static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = 
 			if ( !g_bSCHasOrder && pEn && SC_IsTargetStillAlive( pEn ) )
 			{
 				Vector vecToEn = pEn->WorldSpaceCenter() - vecAnchor;
-				if ( vecToEn.Length2D() < 2600.0f )
+				if ( vecToEn.Length2D() < 2400.0f )
 					vecGsCenter = vecAnchor + vecToEn * 0.45f;
 			}
 			if ( g_SCBelly[i].iState == GS_BELLY_IDLE )
 			{
 				float flVel2D = pEnt->GetAbsVelocity().Length2D();
-				if ( flVel2D < 55.0f ) g_SCSummons[i].flStuckTime += 0.45f;
+				if ( flVel2D < 35.0f ) g_SCSummons[i].flStuckTime += 0.45f;
 				else g_SCSummons[i].flStuckTime = 0.0f;
 
-				float flStuckLimit = bVisCombat ? 3.8f : 1.8f;
+				float flStuckLimit = bVisCombat ? 4.5f : 2.6f;
 				if ( bImmediateOrder || ( g_SCSummons[i].flStuckTime >= flStuckLimit && gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime ) )
 				{
 					SC_EnsureGunshipTracks( pPlayer );
@@ -2645,7 +2606,7 @@ static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = 
 					g_SCSummons[i].iTrackIdx = iNextTr;
 					SC_SendEntityInputStr( pEnt, pPlayer, "SetTrack", s_szSCGsTrackNames[iNextTr] );
 					g_SCSummons[i].flStuckTime = 0.0f;
-					g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + ( bVisCombat ? 4.0f : 2.2f );
+					g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + ( bVisCombat ? 5.0f : 3.0f );
 				}
 			}
 		}
@@ -3369,7 +3330,7 @@ if "CON_COMMAND( sc_choose_mode" not in pl_txt:
     pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
 with open(pl_path, "w", encoding="utf-8") as f:
     f.write(pl_txt)
-print("5/8 Server V20 ok.")
+print("5/8 Server V21 ok.")
 
 # =====================================================================
 # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
@@ -3752,7 +3713,7 @@ inject_hud_color_swap("game/client/hl2/hud_weaponselection.cpp", r'(void\s+CHudW
 print("7/8 HUD azul-ciano ok.")
 
 # =====================================================================
-# 7) CLIENTE: TEXTURA PROCEDURAL OLHO CIANO (RAM) + BOTOES TOUCH + MOD MENU + ESCOLHA POR SAVE (V20)
+# 7) CLIENTE: TEXTURA PROCEDURAL OLHO CIANO (RAM) + NVG ILUMINADA + BOTOES TOUCH + MOD MENU (V21)
 # =====================================================================
 # 7A) Textura procedural em RAM com olho azul-ciano exclusivo do Traje Elite (c_baseanimating.cpp)
 cba_path = "game/client/c_baseanimating.cpp"
@@ -4807,30 +4768,54 @@ if "class CModMenuFrame" not in cm_txt:
     	dlight_t *dl1 = effects->CL_AllocDlight( 5456641 );
     	if ( dl1 )
     	{
-    		dl1->origin = vecEye;
-    		dl1->color.r = (byte)clamp( (int)( 52.0f * flLv ), 0, 255 );
-    		dl1->color.g = (byte)clamp( (int)( 102.0f * flLv ), 0, 255 );
-    		dl1->color.b = (byte)clamp( (int)( 138.0f * flLv ), 0, 255 );
-    		dl1->color.exponent = 0;
-    		dl1->radius = 580.0f;
-    		dl1->die = gpGlobals->curtime + 0.12f;
+    		dl1->flags = 0;
+    		dl1->minlight = 0.0f;
+    		dl1->m_InnerAngle = 0.0f;
+    		dl1->m_OuterAngle = 0.0f;
+    		dl1->origin = vecEye + vecFwd * 24.0f;
+    		dl1->color.r = (byte)clamp( (int)( 96.0f * flLv ), 0, 255 );
+    		dl1->color.g = (byte)clamp( (int)( 196.0f * flLv ), 0, 255 );
+    		dl1->color.b = (byte)clamp( (int)( 255.0f * flLv ), 0, 255 );
+    		dl1->color.exponent = 2;
+    		dl1->radius = 920.0f;
+    		dl1->die = gpGlobals->curtime + 0.15f;
     		dl1->decay = 0.0f;
     	}
-    	trace_t tr; UTIL_TraceLine( vecEye, vecEye + vecFwd * 460.0f, MASK_SOLID_BRUSHONLY, pLocal, COLLISION_GROUP_NONE, &tr );
-    	float flFarDist = ( tr.endpos - vecEye ).Length();
-    	if ( flFarDist > 160.0f )
+    	dlight_t *el1 = effects->CL_AllocElight( 5456643 );
+    	if ( el1 )
     	{
-    		float flS = clamp( ( flFarDist - 160.0f ) / 180.0f, 0.0f, 1.0f ) * flLv;
+    		el1->flags = 0;
+    		el1->minlight = 0.0f;
+    		el1->m_InnerAngle = 0.0f;
+    		el1->m_OuterAngle = 0.0f;
+    		el1->origin = vecEye + vecFwd * 40.0f;
+    		el1->color.r = (byte)clamp( (int)( 105.0f * flLv ), 0, 255 );
+    		el1->color.g = (byte)clamp( (int)( 205.0f * flLv ), 0, 255 );
+    		el1->color.b = (byte)clamp( (int)( 255.0f * flLv ), 0, 255 );
+    		el1->color.exponent = 1;
+    		el1->radius = 760.0f;
+    		el1->die = gpGlobals->curtime + 0.15f;
+    		el1->decay = 0.0f;
+    	}
+    	trace_t tr; UTIL_TraceLine( vecEye, vecEye + vecFwd * 750.0f, MASK_SOLID_BRUSHONLY, pLocal, COLLISION_GROUP_NONE, &tr );
+    	float flFarDist = ( tr.endpos - vecEye ).Length();
+    	if ( flFarDist > 140.0f )
+    	{
+    		float flS = clamp( ( flFarDist - 140.0f ) / 180.0f, 0.0f, 1.0f ) * flLv;
     		dlight_t *dl2 = effects->CL_AllocDlight( 5456642 );
     		if ( dl2 )
     		{
+    			dl2->flags = 0;
+    			dl2->minlight = 0.0f;
+    			dl2->m_InnerAngle = 0.0f;
+    			dl2->m_OuterAngle = 0.0f;
     			dl2->origin = tr.endpos - vecFwd * 48.0f;
-    			dl2->color.r = (byte)clamp( (int)( 48.0f * flS ), 0, 255 );
-    			dl2->color.g = (byte)clamp( (int)( 96.0f * flS ), 0, 255 );
-    			dl2->color.b = (byte)clamp( (int)( 132.0f * flS ), 0, 255 );
-    			dl2->color.exponent = 0;
-    			dl2->radius = 480.0f;
-    			dl2->die = gpGlobals->curtime + 0.12f;
+    			dl2->color.r = (byte)clamp( (int)( 86.0f * flS ), 0, 255 );
+    			dl2->color.g = (byte)clamp( (int)( 185.0f * flS ), 0, 255 );
+    			dl2->color.b = (byte)clamp( (int)( 255.0f * flS ), 0, 255 );
+    			dl2->color.exponent = 2;
+    			dl2->radius = 780.0f;
+    			dl2->die = gpGlobals->curtime + 0.15f;
     			dl2->decay = 0.0f;
     		}
     	}
@@ -5066,4 +5051,4 @@ if "class CModMenuFrame" not in cm_txt:
     cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
     with open(cm_path, "w", encoding="utf-8") as f:
         f.write(cm_txt)
-print("8/8 Cliente V20 ok.")
+print("8/8 Cliente V21 ok.")
