@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Super Combine V18 + Mod Menu Patcher (HL2 Android - Procedural Cyan Eye Fix)
+# Super Combine V19 + Mod Menu Patcher (HL2 Android - Fix Alvos Strider/Gunship + APC/Tank/Range)
 
 import glob, os, re, textwrap
 
@@ -824,6 +824,80 @@ for ch_path in sorted(set(charger_files)):
         print("4/8 Suit Charger ok:", ch_path)
 
 # =====================================================================
+# 4.5) HOOK CIRURGICO EM npc_strider.cpp E npc_combinegunship.cpp (ALVOS V19)
+# =====================================================================
+strider_cpp = "game/server/hl2/npc_strider.cpp"
+if os.path.exists(strider_cpp):
+    with open(strider_cpp, "r", encoding="utf-8", errors="ignore") as f:
+        st_txt = f.read()
+    st_changed = False
+    if "sc_summon_strider" not in st_txt:
+        def _st_valid_repl(m):
+            p = m.group(2)
+            return (
+                m.group(1) + "\n"
+                f'\tif ( FStrEq( STRING( GetEntityName() ), "sc_summon_strider" ) )\n'
+                '\t{\n'
+                f'\t\tif ( !{p} || !{p}->IsAlive() || {p}->IsPlayer() ) return false;\n'
+                f'\t\tif ( {p}->m_takedamage != DAMAGE_NO && IRelationType( {p} ) == D_HT ) return true;\n'
+                '\t}\n'
+            )
+        st_new, n_st = re.subn(
+            r'(bool\s+CNPC_Strider::IsValidEnemy\s*\(\s*CBaseEntity\s*\*\s*(\w+)\s*\)\s*\{)',
+            _st_valid_repl, st_txt, count=1
+        )
+        if n_st > 0:
+            st_txt = st_new
+            st_changed = True
+            print("4.5/8 npc_strider.cpp IsValidEnemy hook ok.")
+
+        st_h_txt = open("game/server/hl2/npc_strider.h", "r", encoding="utf-8", errors="ignore").read() if os.path.exists("game/server/hl2/npc_strider.h") else ""
+        if "m_hCannonTarget" in (st_txt + st_h_txt):
+            st_cannon_hook = (
+                '\tif ( FStrEq( STRING( GetEntityName() ), "sc_summon_strider" ) && GetEnemy() && GetEnemy()->IsAlive() && m_hCannonTarget.Get() == NULL )\n'
+                '\t{\n'
+                '\t\tCBaseEntity *_scEn = GetEnemy();\n'
+                '\t\tif ( FClassnameIs( _scEn, "prop_vehicle_apc" ) || FClassnameIs( _scEn, "npc_helicopter" ) || FClassnameIs( _scEn, "npc_strider" ) || FClassnameIs( _scEn, "npc_combinegunship" ) || FClassnameIs( _scEn, "npc_antlionguard" ) || Q_strnicmp( _scEn->GetClassname(), "func_tank", 9 ) == 0 )\n'
+                '\t\t\tm_hCannonTarget = _scEn;\n'
+                '\t}\n'
+            )
+            st_new2, n_st2 = re.subn(
+                r'(void\s+CNPC_Strider::PrescheduleThink\s*\([^)]*\)\s*\{)',
+                r'\1\n' + st_cannon_hook, st_txt, count=1
+            )
+            if n_st2 > 0:
+                st_txt = st_new2
+                st_changed = True
+                print("4.5/8 npc_strider.cpp Warp Cannon heavy target hook ok.")
+    if st_changed:
+        with open(strider_cpp, "w", encoding="utf-8") as f:
+            f.write(st_txt)
+
+gunship_cpp = "game/server/hl2/npc_combinegunship.cpp"
+if os.path.exists(gunship_cpp):
+    with open(gunship_cpp, "r", encoding="utf-8", errors="ignore") as f:
+        gs_txt = f.read()
+    if "sc_summon_gunship" not in gs_txt:
+        def _gs_valid_repl(m):
+            p = m.group(2)
+            return (
+                m.group(1) + "\n"
+                f'\tif ( FStrEq( STRING( GetEntityName() ), "sc_summon_gunship" ) )\n'
+                '\t{\n'
+                f'\t\tif ( !{p} || !{p}->IsAlive() || {p}->IsPlayer() ) return false;\n'
+                f'\t\tif ( {p}->m_takedamage != DAMAGE_NO && IRelationType( {p} ) == D_HT ) return true;\n'
+                '\t}\n'
+            )
+        gs_new, n_gs = re.subn(
+            r'(bool\s+CNPC_CombineGunship::IsValidEnemy\s*\(\s*CBaseEntity\s*\*\s*(\w+)\s*\)\s*\{)',
+            _gs_valid_repl, gs_txt, count=1
+        )
+        if n_gs > 0:
+            with open(gunship_cpp, "w", encoding="utf-8") as f:
+                f.write(gs_new)
+            print("4.5/8 npc_combinegunship.cpp IsValidEnemy hook ok.")
+
+# =====================================================================
 # 5) SERVIDOR: IA REBELDE (SEGUIR + SAIR DA FRENTE) + RECALL + ESCUDO V9
 # =====================================================================
 has_blocks_los = os.path.exists("game/server/baseentity.h") and ("SetBlocksLOS(" in open("game/server/baseentity.h", "r", encoding="utf-8", errors="ignore").read())
@@ -941,6 +1015,22 @@ dissolve_call = 'CEntityDissolve::Create( pEnt, "", gpGlobals->curtime, ENTITY_D
 blocks_los_call = 'SetBlocksLOS( false );' if has_blocks_los else ''
 has_set_playback = os.path.exists("game/server/baseanimating.h") and ("SetPlaybackRate(" in open("game/server/baseanimating.h", "r", encoding="utf-8", errors="ignore").read())
 suit_playback_call = 'pAnim->SetPlaybackRate( 0.0f );' if has_set_playback else 'pAnim->m_flPlaybackRate = 0.0f;'
+
+class_hdr_txt = ""
+for ch_f in ("game/shared/shareddefs.h", "game/server/ai_basenpc.h", "game/shared/hl2/hl2_shareddefs.h", "game/server/hl2/hl2_gamerules.h"):
+    if os.path.exists(ch_f):
+        class_hdr_txt += open(ch_f, "r", encoding="utf-8", errors="ignore").read() + "\n"
+
+_friendly_classes = ["CLASS_PLAYER", "CLASS_PLAYER_ALLY", "CLASS_PLAYER_ALLY_VITAL", "CLASS_CITIZEN_REBEL", "CLASS_CITIZEN_PASSIVE", "CLASS_VORTIGAUNT", "CLASS_HACKED_ROLLERMINE"]
+_hostile_classes  = ["CLASS_COMBINE", "CLASS_METROPOLICE", "CLASS_COMBINE_GUNSHIP", "CLASS_MANHACK", "CLASS_MILITARY", "CLASS_PROTOSNIPER", "CLASS_ZOMBIE", "CLASS_HEADCRAB", "CLASS_ANTLION", "CLASS_STALKER", "CLASS_BARNACLE"]
+_cls_lines = []
+for _c in _friendly_classes:
+    if re.search(rf'\b{_c}\b', class_hdr_txt):
+        _cls_lines.append(f'\tpSum->AddClassRelationship( {_c}, D_LI, 90 );')
+for _c in _hostile_classes:
+    if re.search(rf'\b{_c}\b', class_hdr_txt):
+        _cls_lines.append(f'\tpSum->AddClassRelationship( {_c}, D_HT, 50 );')
+sc_class_rel_lines = "\n".join(_cls_lines)
 sc_concussive_decl = (
     "#define SC_HAS_NATIVE_CONCUSSIVE_BLAST 1\n"
     "extern void CreateConcussiveBlast( const Vector &origin, const Vector &surfaceNormal, CBaseEntity *pOwner, float magnitude );"
@@ -950,7 +1040,7 @@ sc_concussive_decl = (
 
 sc_server_impl = textwrap.dedent(r"""
 // =========================================================================
-// SUPER COMBINE V18 SERVER: OLHO CIANO PROCEDURAL + ANIMACAO TRAJE ELITE + SAVES SEPARADOS + BELLY CANNON
+// SUPER COMBINE V19 SERVER: FIX ALVOS STRIDER/GUNSHIP (APC/TANK/ALCANCE) + OLHO CIANO + BELLY CANNON
 // =========================================================================
 __SC_CONCUSSIVE_DECL__
 
@@ -1401,9 +1491,49 @@ static void SC_AddSummonHandle( CBaseEntity *pEnt, int iType )
 	}
 }
 
+static CBaseEntity *SC_FindAPCForDriver( CBaseEntity *pDriver )
+{
+	if ( !pDriver ) return NULL;
+	CBaseEntity *pBest = NULL;
+	float flBestD2 = 220.0f * 220.0f;
+	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
+	{
+		if ( !pEnt || !pEnt->IsAlive() || !FClassnameIs( pEnt, "prop_vehicle_apc" ) ) continue;
+		float flD2 = ( pEnt->GetAbsOrigin() - pDriver->GetAbsOrigin() ).LengthSqr();
+		if ( flD2 < flBestD2 ) { flBestD2 = flD2; pBest = pEnt; }
+	}
+	return pBest;
+}
+
+static bool SC_HasAliveAPCDriverNear( CBaseEntity *pApc )
+{
+	if ( !pApc ) return false;
+	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
+	{
+		if ( !pEnt || !pEnt->IsAlive() || !FClassnameIs( pEnt, "npc_apcdriver" ) ) continue;
+		if ( ( pEnt->GetAbsOrigin() - pApc->GetAbsOrigin() ).LengthSqr() < ( 220.0f * 220.0f ) )
+			return true;
+	}
+	return false;
+}
+
+static bool SC_IsEnemyVehicleOrTank( CBaseEntity *pEnt )
+{
+	if ( !pEnt || !pEnt->IsAlive() || pEnt->GetHealth() <= 0 || pEnt->m_takedamage == DAMAGE_NO ) return false;
+	if ( FClassnameIs( pEnt, "prop_vehicle_apc" ) ) return true;
+	if ( Q_strnicmp( pEnt->GetClassname(), "func_tank", 9 ) == 0 ) return true;
+	return false;
+}
+
 static void SC_RecordPlayerAttacker( CBaseEntity *pAttacker )
 {
-	if ( !pAttacker || !pAttacker->MyNPCPointer() || SC_IsSummonEntity( pAttacker ) ) return;
+	if ( !pAttacker || SC_IsSummonEntity( pAttacker ) ) return;
+	if ( FClassnameIs( pAttacker, "npc_apcdriver" ) )
+	{
+		CBaseEntity *pApc = SC_FindAPCForDriver( pAttacker );
+		if ( pApc ) pAttacker = pApc;
+	}
+	if ( !pAttacker->MyNPCPointer() && !SC_IsEnemyVehicleOrTank( pAttacker ) ) return;
 	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ ) if ( g_SCPlayerAttackers[i].Get() == pAttacker ) return;
 	for ( int i = 0; i < SC_MAX_ATTACKERS; i++ ) if ( !g_SCPlayerAttackers[i].Get() || !g_SCPlayerAttackers[i].Get()->IsAlive() ) { g_SCPlayerAttackers[i] = pAttacker; return; }
 }
@@ -1595,13 +1725,69 @@ static Vector SC_GetGunshipBellyPos( CBaseEntity *pGunship )
 	return pGunship->GetAbsOrigin() - Vector( 0, 0, 42.0f );
 }
 
+static void SC_ApplySummonClassRelations( CAI_BaseNPC *pSum, CBasePlayer *pPlayer )
+{
+	if ( !pSum ) return;
+	if ( pPlayer ) pSum->AddEntityRelationship( pPlayer, D_LI, 99 );
+__SC_CLASS_REL_LINES__
+}
+
+static bool SC_IsHeavyTarget( CBaseEntity *pEnt )
+{
+	if ( !pEnt ) return false;
+	return FClassnameIs( pEnt, "prop_vehicle_apc" )
+		|| FClassnameIs( pEnt, "npc_helicopter" )
+		|| FClassnameIs( pEnt, "npc_strider" )
+		|| FClassnameIs( pEnt, "npc_combinegunship" )
+		|| FClassnameIs( pEnt, "npc_antlionguard" )
+		|| ( Q_strnicmp( pEnt->GetClassname(), "func_tank", 9 ) == 0 );
+}
+
+static bool SC_IsTargetStillAlive( CBaseEntity *pEnt )
+{
+	if ( !pEnt || !pEnt->IsAlive() ) return false;
+	if ( !pEnt->MyNPCPointer() && ( pEnt->GetHealth() <= 0 || pEnt->m_takedamage == DAMAGE_NO ) ) return false;
+	return true;
+}
+
+static bool SC_CanSummonSeeTarget( CAI_BaseNPC *pSum, CBaseEntity *pTarget )
+{
+	if ( !pSum || !pTarget ) return false;
+	if ( pSum->FVisible( pTarget ) ) return true;
+	Vector vecSrc = pSum->EyePosition();
+	Vector vecDst = pTarget->WorldSpaceCenter();
+	trace_t tr;
+	UTIL_TraceLine( vecSrc, vecDst, MASK_SOLID_BRUSHONLY, pSum, COLLISION_GROUP_NONE, &tr );
+	if ( tr.fraction >= 0.90f || tr.m_pEnt == pTarget ) return true;
+	UTIL_TraceLine( pSum->WorldSpaceCenter(), pTarget->EyePosition(), MASK_SOLID_BRUSHONLY, pSum, COLLISION_GROUP_NONE, &tr );
+	return ( tr.fraction >= 0.90f || tr.m_pEnt == pTarget );
+}
+
+static bool SC_IsHostileVehicleOrTank( CBasePlayer *pPlayer, CBaseEntity *pEnt )
+{
+	if ( !pPlayer || !SC_IsEnemyVehicleOrTank( pEnt ) || SC_IsSummonEntity( pEnt ) ) return false;
+	if ( pEnt->GetOwnerEntity() == pPlayer ) return false;
+	CBaseEntity *pOrderTarget = g_hSCOrderTarget.Get();
+	if ( pEnt == pOrderTarget || SC_IsRecordedAttacker( pEnt ) ) return true;
+	if ( FClassnameIs( pEnt, "prop_vehicle_apc" ) )
+		return ( pEnt->Classify() == CLASS_COMBINE ) || SC_HasAliveAPCDriverNear( pEnt );
+	return ( pEnt->Classify() == CLASS_COMBINE );
+}
+
 static bool SC_IsHostileToPlayer( CBasePlayer *pPlayer, CBaseEntity *pEnt )
 {
-	if ( !pPlayer || !pEnt || !pEnt->IsAlive() || SC_IsSummonEntity( pEnt ) ) return false;
+	if ( !pPlayer || !SC_IsTargetStillAlive( pEnt ) || SC_IsSummonEntity( pEnt ) ) return false;
+	if ( FClassnameIs( pEnt, "npc_apcdriver" ) ) return false;
+	if ( SC_IsHostileVehicleOrTank( pPlayer, pEnt ) ) return true;
 	CAI_BaseNPC *pNpc = pEnt->MyNPCPointer();
-	if ( !pNpc ) return false;
+	if ( !pNpc || pNpc->IsEffectActive( EF_NODRAW ) ) return false;
 	CBaseEntity *pOrderTarget = g_hSCOrderTarget.Get();
-	return ( pNpc->IRelationType( pPlayer ) == D_HT ) || ( pNpc->GetEnemy() == pPlayer ) || SC_IsRecordedAttacker( pNpc ) || ( pEnt == pOrderTarget );
+	CBaseEntity *pNpcEn = pNpc->GetEnemy();
+	return ( pNpc->IRelationType( pPlayer ) == D_HT )
+		|| ( pNpcEn == pPlayer )
+		|| SC_IsSummonEntity( pNpcEn )
+		|| SC_IsRecordedAttacker( pNpc )
+		|| ( pEnt == pOrderTarget );
 }
 
 static Vector SC_ComputeGunshipHoverPos( CBaseEntity *pIgnore, CBaseEntity *pTarget )
@@ -1853,7 +2039,7 @@ static void SC_UpdateGunshipBellyAI( CBasePlayer *pPlayer )
 		if ( b.iState == GS_BELLY_ADVANCING )
 		{
 			CBaseEntity *pTgt = b.hTarget.Get();
-			if ( !pTgt || !pTgt->IsAlive() || ( flNow - b.flStateStart ) > 6.5f )
+			if ( !SC_IsTargetStillAlive( pTgt ) || ( flNow - b.flStateStart ) > 6.5f )
 			{
 				SC_StopBellyEffects( i, false );
 				b.flCooldownEnd = flNow + 3.0f;
@@ -1907,9 +2093,9 @@ static void SC_UpdateGunshipBellyAI( CBasePlayer *pPlayer )
 		if ( flNow < b.flCooldownEnd ) continue;
 
 		CBaseEntity *pUnderTarget = NULL;
-		float flBestUnderD2 = 255.0f * 255.0f;
+		float flBestUnderD2 = 275.0f * 275.0f;
 		CBaseEntity *pAdvanceTarget = NULL;
-		float flBestAdvD2 = 1650.0f * 1650.0f;
+		float flBestAdvD2 = 2400.0f * 2400.0f;
 
 		CBaseEntity *pOrderTgt = g_hSCOrderTarget.Get();
 		CBaseEntity *pCurEnemy = pNpc->GetEnemy();
@@ -1922,26 +2108,27 @@ static void SC_UpdateGunshipBellyAI( CBasePlayer *pPlayer )
 			float flD2 = vecDiff.x * vecDiff.x + vecDiff.y * vecDiff.y;
 			float flDz = vecGsPos.z - vecEnPos.z;
 
-			if ( flD2 < flBestUnderD2 && flDz > 55.0f && flDz < 1350.0f )
+			if ( flD2 < flBestUnderD2 && flDz > 45.0f && flDz < 1450.0f )
 			{
 				trace_t trDown;
 				UTIL_TraceLine( vecBelly, vecEnPos, MASK_SOLID_BRUSHONLY, pGunship, COLLISION_GROUP_NONE, &trDown );
-				if ( trDown.fraction >= 0.92f )
+				if ( trDown.fraction >= 0.90f || trDown.m_pEnt == pEnt )
 				{
 					flBestUnderD2 = flD2;
 					pUnderTarget = pEnt;
 				}
 			}
 
-			if ( flD2 < flBestAdvD2 && flDz > -120.0f && flDz < 1200.0f )
+			if ( flD2 < flBestAdvD2 && flDz > -240.0f && flDz < 1400.0f )
 			{
 				// Verifica se ha teto livre acima do alvo para o Gunship pairar
 				trace_t trHead;
-				UTIL_TraceLine( vecEnPos + Vector( 0, 0, 24.0f ), vecEnPos + Vector( 0, 0, 220.0f ), MASK_SOLID_BRUSHONLY, pEnt, COLLISION_GROUP_NONE, &trHead );
-				if ( trHead.fraction >= 0.72f )
+				UTIL_TraceLine( vecEnPos + Vector( 0, 0, 32.0f ), vecEnPos + Vector( 0, 0, 220.0f ), MASK_SOLID_BRUSHONLY, pEnt, COLLISION_GROUP_NONE, &trHead );
+				if ( trHead.fraction >= 0.68f )
 				{
 					float flScore = flD2;
-					if ( pEnt == pOrderTgt ) flScore *= 0.25f;
+					if ( pEnt == pOrderTgt ) flScore *= 0.22f;
+					else if ( SC_IsHeavyTarget( pEnt ) ) flScore *= 0.35f;
 					else if ( pEnt == pCurEnemy ) flScore *= 0.55f;
 					if ( flScore < flBestAdvD2 )
 					{
@@ -2131,39 +2318,83 @@ static void SC_SyncSummonRelations( CBasePlayer *pPlayer )
 	{
 		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pSum = pEnt ? pEnt->MyNPCPointer() : NULL;
 		if ( !pSum || !pSum->IsAlive() ) continue;
-		bHasAlive = true; pSum->AddEntityRelationship( pPlayer, D_LI, 99 );
+		bHasAlive = true;
+		SC_ApplySummonClassRelations( pSum, pPlayer );
 		for ( int j = 0; j < SC_MAX_SUMMON_ENTS; j++ ) { CBaseEntity *pO = g_SCSummons[j].hEnt.Get(); if ( pO && pO != pEnt && pO->IsAlive() ) pSum->AddEntityRelationship( pO, D_LI, 99 ); }
 	}
 	if ( !bHasAlive ) return;
+
 	CBaseEntity *pOrderTarget = g_hSCOrderTarget.Get();
-	if ( pOrderTarget && !pOrderTarget->IsAlive() ) { g_hSCOrderTarget = NULL; pOrderTarget = NULL; }
+	if ( pOrderTarget && !SC_IsTargetStillAlive( pOrderTarget ) ) { g_hSCOrderTarget = NULL; pOrderTarget = NULL; }
+
 	CBaseEntity *bestVis[SC_MAX_SUMMON_ENTS];
-	float bestVisDistSqr[SC_MAX_SUMMON_ENTS];
-	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ ) { bestVis[i] = NULL; bestVisDistSqr[i] = ( 2200.0f * 2200.0f ); }
+	float bestVisScore[SC_MAX_SUMMON_ENTS];
+	CBaseEntity *bestNear[SC_MAX_SUMMON_ENTS];
+	float bestNearScore[SC_MAX_SUMMON_ENTS];
+	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+	{
+		float flMaxR = ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) ? 4200.0f : 2400.0f;
+		bestVis[i] = NULL; bestVisScore[i] = flMaxR * flMaxR;
+		bestNear[i] = NULL; bestNearScore[i] = flMaxR * flMaxR;
+	}
+
 	for ( CBaseEntity *pEnt = gEntList.FirstEnt(); pEnt != NULL; pEnt = gEntList.NextEnt( pEnt ) )
 	{
+		if ( !pEnt || pEnt == pPlayer || SC_IsSummonEntity( pEnt ) ) continue;
+
 		CAI_BaseNPC *pOther = pEnt->MyNPCPointer();
-		if ( !pOther || !pOther->IsAlive() || SC_IsSummonEntity( pOther ) ) continue;
-		bool bHostile = ( pOther->IRelationType( pPlayer ) == D_HT ) || ( pOther->GetEnemy() == pPlayer ) || SC_IsRecordedAttacker( pOther ) || ( pOther == pOrderTarget );
+		bool bIsVehTank = ( !pOther ) && SC_IsEnemyVehicleOrTank( pEnt );
+		if ( !pOther && !bIsVehTank ) continue;
+		if ( !SC_IsTargetStillAlive( pEnt ) ) continue;
+
+		if ( pOther && FClassnameIs( pEnt, "npc_apcdriver" ) )
+		{
+			// Evita mirar no motorista invisivel dentro do APC (miramos diretamente no prop_vehicle_apc)
+			for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+			{
+				CBaseEntity *pSE = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pSum = pSE ? pSE->MyNPCPointer() : NULL;
+				if ( pSum && pSum->IsAlive() )
+				{
+					pSum->AddEntityRelationship( pOther, D_NU, 99 );
+					if ( pSum->GetEnemy() == pOther ) pSum->SetEnemy( NULL );
+				}
+			}
+			continue;
+		}
+
+		bool bHostile = SC_IsHostileToPlayer( pPlayer, pEnt );
+		bool bHeavy = SC_IsHeavyTarget( pEnt );
+		Vector vecTargetPos = pEnt->WorldSpaceCenter();
+
 		for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
 		{
 			CBaseEntity *pSE = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pSum = pSE ? pSE->MyNPCPointer() : NULL;
 			if ( !pSum || !pSum->IsAlive() ) continue;
 			if ( bHostile )
 			{
-				pSum->AddEntityRelationship( pOther, D_HT, 99 ); pOther->AddEntityRelationship( pSum, D_HT, 85 );
-				float flD2 = ( pSum->GetAbsOrigin() - pOther->GetAbsOrigin() ).LengthSqr();
-				if ( pOther == pOrderTarget || flD2 < ( 2200.0f * 2200.0f ) )
+				pSum->AddEntityRelationship( pEnt, D_HT, 99 );
+				if ( pOther ) pOther->AddEntityRelationship( pSum, D_HT, 85 );
+
+				float flMaxR = ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) ? 4200.0f : 2400.0f;
+				float flD2 = ( pSum->GetAbsOrigin() - vecTargetPos ).LengthSqr();
+				if ( pEnt == pOrderTarget || flD2 < ( flMaxR * flMaxR ) )
 				{
-					pSum->UpdateEnemyMemory( pOther, pOther->GetAbsOrigin() );
-					if ( flD2 < bestVisDistSqr[i] && pSum->FVisible( pOther ) )
+					pSum->UpdateEnemyMemory( pEnt, vecTargetPos );
+					float flScore = flD2;
+					if ( ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) && bHeavy ) flScore *= 0.65f;
+					if ( flScore < bestNearScore[i] )
 					{
-						bestVisDistSqr[i] = flD2;
-						bestVis[i] = pOther;
+						bestNearScore[i] = flScore;
+						bestNear[i] = pEnt;
+					}
+					if ( flScore < bestVisScore[i] && SC_CanSummonSeeTarget( pSum, pEnt ) )
+					{
+						bestVisScore[i] = flScore;
+						bestVis[i] = pEnt;
 					}
 				}
 			}
-			else
+			else if ( pOther )
 			{
 				pSum->AddEntityRelationship( pOther, D_NU, 99 ); pOther->AddEntityRelationship( pSum, D_NU, 99 );
 				if ( pOther->GetEnemy() == pSum ) pOther->SetEnemy( NULL );
@@ -2171,20 +2402,49 @@ static void SC_SyncSummonRelations( CBasePlayer *pPlayer )
 			}
 		}
 	}
+
 	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
 	{
 		CBaseEntity *pSE = g_SCSummons[i].hEnt.Get(); CAI_BaseNPC *pSum = pSE ? pSE->MyNPCPointer() : NULL;
 		if ( !pSum || !pSum->IsAlive() ) continue;
 		CBaseEntity *pCurEn = pSum->GetEnemy();
+		if ( pCurEn && !SC_IsTargetStillAlive( pCurEn ) )
+		{
+			pSum->SetEnemy( NULL );
+			pCurEn = NULL;
+		}
+
+		CBaseEntity *pDesired = NULL;
 		if ( pOrderTarget )
 		{
-			CBaseEntity *pDesired = ( pSum->FVisible( pOrderTarget ) || !bestVis[i] ) ? pOrderTarget : bestVis[i];
-			if ( pCurEn != pDesired ) pSum->SetEnemy( pDesired );
+			pDesired = ( SC_CanSummonSeeTarget( pSum, pOrderTarget ) || !bestVis[i] ) ? pOrderTarget : bestVis[i];
 		}
 		else if ( bestVis[i] )
 		{
-			if ( !pCurEn || !pCurEn->IsAlive() || ( pCurEn != bestVis[i] && !pSum->FVisible( pCurEn ) ) )
-				pSum->SetEnemy( bestVis[i] );
+			if ( !pCurEn || ( pCurEn != bestVis[i] && !SC_CanSummonSeeTarget( pSum, pCurEn ) ) )
+				pDesired = bestVis[i];
+		}
+		else if ( bestNear[i] && !pCurEn )
+		{
+			pDesired = bestNear[i];
+		}
+
+		if ( pDesired && pCurEn != pDesired )
+		{
+			pSum->SetEnemy( pDesired );
+			pSum->UpdateEnemyMemory( pDesired, pDesired->WorldSpaceCenter() );
+			pCurEn = pDesired;
+		}
+
+		// Se o Strider estiver enfrentando APC/Helicoptero/alvo pesado com targetname, dispara o Warp Cannon nativo
+		if ( g_SCSummons[i].iType == 2 && pCurEn && SC_IsHeavyTarget( pCurEn ) && SC_CanSummonSeeTarget( pSum, pCurEn ) )
+		{
+			const char *szTgtName = STRING( pCurEn->GetEntityName() );
+			if ( szTgtName && szTgtName[0] && gpGlobals->curtime >= g_SCSummons[i].flNextYieldTime )
+			{
+				g_SCSummons[i].flNextYieldTime = gpGlobals->curtime + 6.5f;
+				SC_SendEntityInputStr( pSE, pPlayer, "SetCannonTarget", szTgtName );
+			}
 		}
 	}
 }
@@ -2226,7 +2486,7 @@ static void SC_UpdateManhackSteering( CBasePlayer *pPlayer )
 static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = false )
 {
 	if ( !pPlayer ) return;
-	if ( g_bSCHasOrder && g_hSCOrderTarget.Get() && g_hSCOrderTarget.Get()->IsAlive() ) g_vecSCOrderPos = g_hSCOrderTarget.Get()->GetAbsOrigin();
+	if ( g_bSCHasOrder && g_hSCOrderTarget.Get() && SC_IsTargetStillAlive( g_hSCOrderTarget.Get() ) ) g_vecSCOrderPos = g_hSCOrderTarget.Get()->WorldSpaceCenter();
 	Vector vecAnchor = g_bSCHasOrder ? g_vecSCOrderPos : pPlayer->GetAbsOrigin();
 
 	bool bHasGunship = false, bHasStrider = false;
@@ -2244,8 +2504,9 @@ static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = 
 		CBaseEntity *pEn = pNPC->GetEnemy();
 		if ( pEn )
 		{
-			bool bClearEnemy = !pEn->IsAlive() || ( pEn->GetAbsOrigin() - pNPC->GetAbsOrigin() ).Length() > 2000.0f;
-			if ( bImmediateOrder && !g_bSCHasOrder && ( pEn->GetAbsOrigin() - pPlayer->GetAbsOrigin() ).Length() > 450.0f )
+			float flKeepR = ( g_SCSummons[i].iType == 2 || g_SCSummons[i].iType == 3 ) ? 4400.0f : 2500.0f;
+			bool bClearEnemy = !SC_IsTargetStillAlive( pEn ) || ( pEn->WorldSpaceCenter() - pNPC->GetAbsOrigin() ).Length() > flKeepR;
+			if ( bImmediateOrder && !g_bSCHasOrder && ( pEn->WorldSpaceCenter() - pPlayer->GetAbsOrigin() ).Length() > 450.0f )
 				bClearEnemy = true;
 			if ( bClearEnemy )
 			{
@@ -2318,21 +2579,22 @@ static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = 
 		else if ( g_SCSummons[i].iType == 2 )
 		{
 			bHasStrider = true;
-			if ( !g_bSCHasOrder && pEn && pEn->IsAlive() )
+			bool bVisCombat = ( pEn != NULL && SC_IsTargetStillAlive( pEn ) && SC_CanSummonSeeTarget( pNPC, pEn ) );
+			if ( !g_bSCHasOrder && pEn && SC_IsTargetStillAlive( pEn ) )
 			{
-				Vector vecToEn = pEn->GetAbsOrigin() - vecAnchor;
-				if ( vecToEn.Length2D() < 1600.0f )
+				Vector vecToEn = pEn->WorldSpaceCenter() - vecAnchor;
+				if ( vecToEn.Length2D() < 2400.0f )
 					vecStCenter = vecAnchor + vecToEn * 0.35f;
 			}
 			float flVel2D = pNPC->GetAbsVelocity().Length2D();
 			float flMoved = ( pNPC->GetAbsOrigin() - g_SCSummons[i].vecLastPos ).Length2D();
 			g_SCSummons[i].vecLastPos = pNPC->GetAbsOrigin();
-			if ( flVel2D < 16.0f && flMoved < 10.0f ) g_SCSummons[i].flStuckTime += 0.45f;
+			if ( !bVisCombat && flVel2D < 16.0f && flMoved < 10.0f ) g_SCSummons[i].flStuckTime += 0.45f;
 			else g_SCSummons[i].flStuckTime = 0.0f;
 
-			bool bInAttack = static_cast<CSCNpcMoveHelper*>( pNPC )->SC_IsInAttackSchedule();
-			bool bFarFromAnchor = ( pNPC->GetAbsOrigin() - vecStCenter ).Length2D() > 380.0f;
-			bool bNeedPathKick = bImmediateOrder || ( gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime && !bInAttack && ( g_SCSummons[i].flStuckTime >= 2.2f || bFarFromAnchor ) );
+			float flAnchorDist = ( pNPC->GetAbsOrigin() - vecStCenter ).Length2D();
+			bool bFarFromAnchor = bVisCombat ? ( flAnchorDist > 1250.0f ) : ( flAnchorDist > 450.0f );
+			bool bNeedPathKick = bImmediateOrder || ( gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime && ( ( !bVisCombat && g_SCSummons[i].flStuckTime >= 2.6f ) || bFarFromAnchor ) );
 			if ( bNeedPathKick )
 			{
 				SC_EnsureStriderTracks( pPlayer );
@@ -2343,16 +2605,17 @@ static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = 
 				SC_SendEntityInputStr( pEnt, pPlayer, "SetTargetPath", s_szSCStTrackNames[iNextTr] );
 				g_SCSummons[i].vecLastGoal = vecStCenter;
 				g_SCSummons[i].flStuckTime = 0.0f;
-				g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 3.2f;
+				g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 4.0f;
 			}
 		}
 		else if ( g_SCSummons[i].iType == 3 )
 		{
 			bHasGunship = true;
-			if ( !g_bSCHasOrder && pEn && pEn->IsAlive() )
+			bool bVisCombat = ( pEn != NULL && SC_IsTargetStillAlive( pEn ) && SC_CanSummonSeeTarget( pNPC, pEn ) );
+			if ( !g_bSCHasOrder && pEn && SC_IsTargetStillAlive( pEn ) )
 			{
-				Vector vecToEn = pEn->GetAbsOrigin() - vecAnchor;
-				if ( vecToEn.Length2D() < 1800.0f )
+				Vector vecToEn = pEn->WorldSpaceCenter() - vecAnchor;
+				if ( vecToEn.Length2D() < 2600.0f )
 					vecGsCenter = vecAnchor + vecToEn * 0.45f;
 			}
 			if ( g_SCBelly[i].iState == GS_BELLY_IDLE )
@@ -2361,14 +2624,15 @@ static void SC_UpdateSummonFollow( CBasePlayer *pPlayer, bool bImmediateOrder = 
 				if ( flVel2D < 55.0f ) g_SCSummons[i].flStuckTime += 0.45f;
 				else g_SCSummons[i].flStuckTime = 0.0f;
 
-				if ( bImmediateOrder || ( g_SCSummons[i].flStuckTime >= 1.8f && gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime ) )
+				float flStuckLimit = bVisCombat ? 3.8f : 1.8f;
+				if ( bImmediateOrder || ( g_SCSummons[i].flStuckTime >= flStuckLimit && gpGlobals->curtime >= g_SCSummons[i].flNextMoveTime ) )
 				{
 					SC_EnsureGunshipTracks( pPlayer );
 					int iNextTr = ( g_SCSummons[i].iTrackIdx + 1 ) % SC_NUM_GS_TRACKS;
 					g_SCSummons[i].iTrackIdx = iNextTr;
 					SC_SendEntityInputStr( pEnt, pPlayer, "SetTrack", s_szSCGsTrackNames[iNextTr] );
 					g_SCSummons[i].flStuckTime = 0.0f;
-					g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + 2.2f;
+					g_SCSummons[i].flNextMoveTime = gpGlobals->curtime + ( bVisCombat ? 4.0f : 2.2f );
 				}
 			}
 		}
@@ -2837,6 +3101,7 @@ static void SC_SpawnSingleUnit( CBasePlayer *pPlayer, const char *szClass, const
 			SC_SendEntityInputStr( pEnt, pPlayer, "OmniscientOn", NULL );
 			SC_SendEntityInputStr( pEnt, pPlayer, "SetTrack", s_szSCGsTrackNames[iStartTr] );
 		}
+		if ( pEnt->MyNPCPointer() ) SC_ApplySummonClassRelations( pEnt->MyNPCPointer(), pPlayer );
 		SC_AddSummonHandle( pEnt, iType );
 		for ( int k = 0; k < SC_MAX_SUMMON_ENTS; k++ )
 			if ( g_SCSummons[k].hEnt.Get() == pEnt ) { g_SCSummons[k].iTrackIdx = iStartTr; break; }
@@ -2991,17 +3256,31 @@ CON_COMMAND( sc_order, "Envia tropas para o local/alvo mirado; toque duplo ou mi
 
 	g_flSCLastOrderTime = gpGlobals->curtime;
 
-	if ( tr.m_pEnt && tr.m_pEnt->MyNPCPointer() && tr.m_pEnt->IsAlive() && !SC_IsSummonEntity( tr.m_pEnt ) )
+	if ( tr.m_pEnt && SC_IsTargetStillAlive( tr.m_pEnt ) && !SC_IsSummonEntity( tr.m_pEnt ) )
 	{
-		CAI_BaseNPC *pTarget = tr.m_pEnt->MyNPCPointer();
-		if ( pTarget->IRelationType( pPlayer ) != D_LI )
+		CBaseEntity *pTargetEnt = NULL;
+		if ( tr.m_pEnt->MyNPCPointer() )
 		{
-			g_bSCHasOrder = true; g_hSCOrderTarget = pTarget; g_vecSCOrderPos = pTarget->GetAbsOrigin();
+			CAI_BaseNPC *pNpcTgt = tr.m_pEnt->MyNPCPointer();
+			if ( pNpcTgt->IRelationType( pPlayer ) != D_LI )
+				pTargetEnt = pNpcTgt;
+		}
+		else if ( SC_IsEnemyVehicleOrTank( tr.m_pEnt ) && tr.m_pEnt->GetOwnerEntity() != pPlayer )
+		{
+			pTargetEnt = tr.m_pEnt;
+		}
+		if ( pTargetEnt )
+		{
+			g_bSCHasOrder = true; g_hSCOrderTarget = pTargetEnt; g_vecSCOrderPos = pTargetEnt->WorldSpaceCenter();
 			for ( int k = 0; k < SC_MAX_SUMMON_ENTS; k++ )
+			{
 				if ( g_SCSummons[k].iType == 3 && g_SCBelly[k].iState == GS_BELLY_IDLE && g_SCBelly[k].flCooldownEnd > gpGlobals->curtime + 1.0f )
 					g_SCBelly[k].flCooldownEnd = gpGlobals->curtime + 1.0f;
-			SC_RecordPlayerAttacker( pTarget ); SC_SyncSummonRelations( pPlayer ); SC_UpdateSummonFollow( pPlayer, true );
-			SC_SpawnOrderMarker( pTarget->GetAbsOrigin(), true );
+				if ( g_SCSummons[k].iType == 2 )
+					g_SCSummons[k].flNextYieldTime = 0.0f;
+			}
+			SC_RecordPlayerAttacker( pTargetEnt ); SC_SyncSummonRelations( pPlayer ); SC_UpdateSummonFollow( pPlayer, true );
+			SC_SpawnOrderMarker( pTargetEnt->WorldSpaceCenter(), true );
 			enginesound->PrecacheSound( "buttons/blip1.wav", true );
 			pPlayer->EmitSound( "buttons/blip1.wav" );
 			return;
@@ -3054,13 +3333,30 @@ CON_COMMAND( sc_unsummon, "Desintegra todas as invocacoes ativas" )
 	if ( !pPlayer ) pPlayer = UTIL_PlayerByIndex( 1 );
 	SC_DissolveAllSummons( pPlayer, true );
 }
+
+CON_COMMAND( sc_summon_debug, "Mostra status de alvo e visibilidade das invocacoes" )
+{
+	for ( int i = 0; i < SC_MAX_SUMMON_ENTS; i++ )
+	{
+		CBaseEntity *pEnt = g_SCSummons[i].hEnt.Get();
+		CAI_BaseNPC *pNpc = ( pEnt && pEnt->IsAlive() ) ? pEnt->MyNPCPointer() : NULL;
+		if ( !pNpc ) continue;
+		CBaseEntity *pEn = pNpc->GetEnemy();
+		Msg( "[SC_SUMMON %d] type=%d cls=%s enemy=%s(hp=%d,vis=%d) bellyState=%d\n",
+			i, g_SCSummons[i].iType, pEnt->GetClassname(),
+			pEn ? pEn->GetClassname() : "NONE",
+			pEn ? pEn->GetHealth() : 0,
+			( pEn && SC_CanSummonSeeTarget( pNpc, pEn ) ) ? 1 : 0,
+			g_SCBelly[i].iState );
+	}
+}
 """)
-sc_server_impl = sc_server_impl.replace("__DISSOLVE_CALL__", dissolve_call).replace("__BLOCKS_LOS_CALL__", blocks_los_call).replace("__SC_CONCUSSIVE_DECL__", sc_concussive_decl).replace("__SUIT_PLAYBACK_CALL__", suit_playback_call)
+sc_server_impl = sc_server_impl.replace("__DISSOLVE_CALL__", dissolve_call).replace("__BLOCKS_LOS_CALL__", blocks_los_call).replace("__SC_CONCUSSIVE_DECL__", sc_concussive_decl).replace("__SUIT_PLAYBACK_CALL__", suit_playback_call).replace("__SC_CLASS_REL_LINES__", sc_class_rel_lines)
 if "CON_COMMAND( sc_choose_mode" not in pl_txt:
     pl_txt = pl_txt.rstrip() + "\n\n" + sc_server_impl + "\n"
 with open(pl_path, "w", encoding="utf-8") as f:
     f.write(pl_txt)
-print("5/8 Server V18 ok.")
+print("5/8 Server V19 ok.")
 
 # =====================================================================
 # 6) ESCUDO DE ENERGIA 3D REAL NO MUNDO DO JOGO (LARGURA AMPLIADA)
@@ -3443,7 +3739,7 @@ inject_hud_color_swap("game/client/hl2/hud_weaponselection.cpp", r'(void\s+CHudW
 print("7/8 HUD azul-ciano ok.")
 
 # =====================================================================
-# 7) CLIENTE: TEXTURA PROCEDURAL OLHO CIANO (RAM) + BOTOES TOUCH + MOD MENU + ESCOLHA POR SAVE (V18)
+# 7) CLIENTE: TEXTURA PROCEDURAL OLHO CIANO (RAM) + BOTOES TOUCH + MOD MENU + ESCOLHA POR SAVE (V19)
 # =====================================================================
 # 7A) Textura procedural em RAM com olho azul-ciano exclusivo do Traje Elite (c_baseanimating.cpp)
 cba_path = "game/client/c_baseanimating.cpp"
@@ -4757,4 +5053,4 @@ if "class CModMenuFrame" not in cm_txt:
     cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
     with open(cm_path, "w", encoding="utf-8") as f:
         f.write(cm_txt)
-print("8/8 Cliente V18 ok.")
+print("8/8 Cliente V19 ok.")
