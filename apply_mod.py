@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Super Combine V23 + Mod Menu Patcher (HL2 Android - AR2 Warp Cannon 100% Grudado no Cano + Efeitos POV Strider)
+# Super Combine V24 + Mod Menu Patcher (HL2 Android - AR2 Warp Cannon Todos Efeitos Double-Sided 100% Grudados no Cano)
 
 import glob, os, re, textwrap
 
@@ -28,7 +28,7 @@ for p in glob.glob("game/**/[Ss]prite.h", recursive=True):
     break
 
 # =====================================================================
-# 1) WARP CANNON V23 NA AR2 (SYNC CLIENTE VIEWMODEL MUZZLE 100% GRUDADO) EM weapon_ar2.h E weapon_ar2.cpp
+# 1) WARP CANNON V24 NA AR2 (SYNC CLIENTE VIEWMODEL MUZZLE 100% GRUDADO) EM weapon_ar2.h E weapon_ar2.cpp
 # =====================================================================
 has_native_concussive = False
 wscript_txt = ""
@@ -278,7 +278,7 @@ void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
 	m_flWarpCooldownEnd = gpGlobals->curtime + WARP_COOLDOWN_TIME;
 
 	EmitSound( "npc/strider/fire.wav" ); SendWeaponAnim( ACT_VM_SECONDARYATTACK ); pPlayer->SetAnimation( PLAYER_ATTACK1 );
-	pPlayer->ViewPunch( QAngle( -9.5f, random->RandomFloat( -2.0f, 2.0f ), 0.0f ) ); pPlayer->ApplyAbsVelocityImpulse( -vecAim * 250.0f );
+	pPlayer->ViewPunch( QAngle( -5.5f, random->RandomFloat( -1.5f, 1.5f ), 0.0f ) ); pPlayer->ApplyAbsVelocityImpulse( -vecAim * 250.0f );
 	color32 wf = { 160, 200, 255, 32 }; UTIL_ScreenFade( pPlayer, wf, 0.16f, 0.0f, FFADE_IN );
 
 #if HAS_NATIVE_CONCUSSIVE_BLAST
@@ -304,7 +304,7 @@ void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
 txt = txt.rstrip() + "\n\n" + warp_toggle_code + "\n"
 with open(cpp_path, "w", encoding="utf-8") as f:
     f.write(txt)
-print("1/8 weapon_ar2 V23 ok.")
+print("1/8 weapon_ar2 V24 ok.")
 
 # =====================================================================
 # 2) INFINITE AMMO 1 & 2 + BLOQUEIO DE TIRO NO ESCUDO
@@ -3607,7 +3607,7 @@ inject_hud_color_swap("game/client/hl2/hud_ammo.cpp", r'(void\s+CHudAmmo::Paint\
 inject_hud_color_swap("game/client/hl2/hud_suitpower.cpp", r'(void\s+CHudSuitPower::Paint\s*\([^)]*\)\s*\{)', ["m_AuxPowerColor"])
 inject_hud_color_swap("game/client/hl2/hud_weaponselection.cpp", r'(void\s+CHudWeaponSelection::Paint\s*\([^)]*\)\s*\{)', ["m_TextColor", "m_NumberColor", "m_SelectedFgColor", "m_SelectedBoxColor", "m_BoxColor"])
 # =====================================================================
-# 6.5) CLIENTE: WARP CANNON V23 100% GRUDADO NO CANO (ATTACHMENT MUZZLE) DA AR2
+# 6.5) CLIENTE: WARP CANNON V24 TODOS EFEITOS DOUBLE-SIDED 100% GRUDADOS NO CANO DA AR2
 # =====================================================================
 warp_vm_fx_code = textwrap.dedent(r"""
 #ifdef CLIENT_DLL
@@ -3620,12 +3620,21 @@ static void SC_EmitWarpBillboard( CMeshBuilder &mb, const Vector &vecPos, const 
 	Vector p1 = vecPos + rV + uV;
 	Vector p2 = vecPos + rV - uV;
 	Vector p3 = vecPos - rV - uV;
+
+	// Emite os 2 lados (CW e CCW, 4 triangulos) para nunca ser cortado por backface culling no OpenGL ES
 	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, 0.0f, 0.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 	mb.Position3f( p1.x, p1.y, p1.z ); mb.TexCoord2f( 0, 1.0f, 0.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, 1.0f, 1.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, 0.0f, 0.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, 1.0f, 1.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 	mb.Position3f( p3.x, p3.y, p3.z ); mb.TexCoord2f( 0, 0.0f, 1.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+
+	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, 0.0f, 0.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, 1.0f, 1.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p1.x, p1.y, p1.z ); mb.TexCoord2f( 0, 1.0f, 0.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, 0.0f, 0.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p3.x, p3.y, p3.z ); mb.TexCoord2f( 0, 0.0f, 1.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, 1.0f, 1.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 }
 
 static void SC_EmitWarpBeamRibbon( CMeshBuilder &mb, const Vector &pA, const Vector &pB, const Vector &camPos, const Vector &camRight, float wA, float wB, float flVScroll, unsigned char r, unsigned char g, unsigned char b, unsigned char a )
@@ -3649,6 +3658,13 @@ static void SC_EmitWarpBeamRibbon( CMeshBuilder &mb, const Vector &pA, const Vec
 	mb.Position3f( q0.x, q0.y, q0.z ); mb.TexCoord2f( 0, 0.0f, flVScroll );         mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 	mb.Position3f( q2.x, q2.y, q2.z ); mb.TexCoord2f( 0, 1.0f, flVScroll + vTile ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 	mb.Position3f( q3.x, q3.y, q3.z ); mb.TexCoord2f( 0, 0.0f, flVScroll + vTile ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+
+	mb.Position3f( q0.x, q0.y, q0.z ); mb.TexCoord2f( 0, 0.0f, flVScroll );         mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q2.x, q2.y, q2.z ); mb.TexCoord2f( 0, 1.0f, flVScroll + vTile ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q1.x, q1.y, q1.z ); mb.TexCoord2f( 0, 1.0f, flVScroll );         mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q0.x, q0.y, q0.z ); mb.TexCoord2f( 0, 0.0f, flVScroll );         mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q3.x, q3.y, q3.z ); mb.TexCoord2f( 0, 0.0f, flVScroll + vTile ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q2.x, q2.y, q2.z ); mb.TexCoord2f( 0, 1.0f, flVScroll + vTile ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
 }
 
 static void SC_DrawWarpBillboardMat( CMatRenderContextPtr &pRC, IMaterial *pMat, const Vector &vecPos, const Vector &camRight, const Vector &camUp, float flHalfSize, float flRot, unsigned char r, unsigned char g, unsigned char b, unsigned char a )
@@ -3657,7 +3673,7 @@ static void SC_DrawWarpBillboardMat( CMatRenderContextPtr &pRC, IMaterial *pMat,
 	pRC->Bind( pMat );
 	IMesh *pMesh = pRC->GetDynamicMesh( true );
 	CMeshBuilder mb;
-	mb.Begin( pMesh, MATERIAL_TRIANGLES, 2 );
+	mb.Begin( pMesh, MATERIAL_TRIANGLES, 4 );
 	SC_EmitWarpBillboard( mb, vecPos, camRight, camUp, flHalfSize, flRot, r, g, b, a );
 	mb.End();
 	pMesh->Draw();
@@ -3669,10 +3685,28 @@ static void SC_DrawWarpBeamMat( CMatRenderContextPtr &pRC, IMaterial *pMat, cons
 	pRC->Bind( pMat );
 	IMesh *pMesh = pRC->GetDynamicMesh( true );
 	CMeshBuilder mb;
-	mb.Begin( pMesh, MATERIAL_TRIANGLES, 2 );
+	mb.Begin( pMesh, MATERIAL_TRIANGLES, 4 );
 	SC_EmitWarpBeamRibbon( mb, pA, pB, camPos, camRight, wA, wB, flVScroll, r, g, b, a );
 	mb.End();
 	pMesh->Draw();
+}
+
+static IMaterial *SC_MakeWarpMat( const char *szMatName, const char *szTexPath, bool bAdditive )
+{
+	KeyValues *kv = new KeyValues( "UnlitGeneric" );
+	kv->SetString( "$basetexture", szTexPath );
+	if ( bAdditive ) kv->SetInt( "$additive", 1 );
+	else kv->SetInt( "$translucent", 1 );
+	kv->SetInt( "$vertexcolor", 1 );
+	kv->SetInt( "$vertexalpha", 1 );
+	kv->SetInt( "$nocull", 1 );
+	IMaterial *pMat = materials->CreateMaterial( szMatName, kv );
+	if ( pMat && !pMat->IsErrorMaterial() )
+	{
+		pMat->IncrementReferenceCount();
+		pMat->SetMaterialVarFlag( MATERIAL_VAR_NOCULL, true );
+	}
+	return pMat;
 }
 
 static void SC_DrawAR2WarpCannonVMFX( C_BaseViewModel *pVM )
@@ -3711,7 +3745,7 @@ static void SC_DrawAR2WarpCannonVMFX( C_BaseViewModel *pVM )
 
 	s_iLastWarpFrame = gpGlobals->framecount;
 
-	// Le a posicao EXATA do attachment "muzzle" da AR2 no espaco nativo do ViewModel (0 ms de atraso, 100% grudado)
+	// Posicao exata do attachment "muzzle" da AR2 no espaco nativo do ViewModel (100% grudado em tempo real)
 	Vector vecMuzzle = vec3_origin;
 	QAngle angMuzzle = vec3_angle;
 	int iAtt = pVM->LookupAttachment( "muzzle" );
@@ -3724,77 +3758,22 @@ static void SC_DrawAR2WarpCannonVMFX( C_BaseViewModel *pVM )
 	if ( !bGotAtt )
 		vecMuzzle = camPos + camFwd * 21.0f + camRight * 7.8f - camUp * 5.2f;
 
-	// Materiais cliente-side com $vertexcolor/$vertexalpha garantidos no OpenGL ES Android
 	static IMaterial *s_pMatDark = NULL, *s_pMatGlow = NULL, *s_pMatMuzzle = NULL;
 	static IMaterial *s_pMatBeamOuter = NULL, *s_pMatBeamMid = NULL, *s_pMatBeamCore = NULL;
-	if ( !s_pMatDark )
-	{
-		KeyValues *kv = new KeyValues( "UnlitGeneric" );
-		kv->SetString( "$basetexture", "sprites/strider_blackball" );
-		kv->SetInt( "$translucent", 1 );
-		kv->SetInt( "$vertexcolor", 1 );
-		kv->SetInt( "$vertexalpha", 1 );
-		kv->SetInt( "$nocull", 1 );
-		s_pMatDark = materials->CreateMaterial( "__sc_warp_dark_v23", kv );
-	}
-	if ( !s_pMatGlow )
-	{
-		KeyValues *kv = new KeyValues( "UnlitGeneric" );
-		kv->SetString( "$basetexture", "sprites/glow01" );
-		kv->SetInt( "$additive", 1 );
-		kv->SetInt( "$vertexcolor", 1 );
-		kv->SetInt( "$vertexalpha", 1 );
-		kv->SetInt( "$nocull", 1 );
-		s_pMatGlow = materials->CreateMaterial( "__sc_warp_glow_v23", kv );
-	}
-	if ( !s_pMatMuzzle )
-	{
-		KeyValues *kv = new KeyValues( "UnlitGeneric" );
-		kv->SetString( "$basetexture", "effects/strider_muzzle" );
-		kv->SetInt( "$additive", 1 );
-		kv->SetInt( "$vertexcolor", 1 );
-		kv->SetInt( "$vertexalpha", 1 );
-		kv->SetInt( "$nocull", 1 );
-		s_pMatMuzzle = materials->CreateMaterial( "__sc_warp_muzzle_v23", kv );
-	}
-	if ( !s_pMatBeamOuter )
-	{
-		KeyValues *kv = new KeyValues( "UnlitGeneric" );
-		kv->SetString( "$basetexture", "effects/blueblacklargebeam" );
-		kv->SetInt( "$additive", 1 );
-		kv->SetInt( "$vertexcolor", 1 );
-		kv->SetInt( "$vertexalpha", 1 );
-		kv->SetInt( "$nocull", 1 );
-		s_pMatBeamOuter = materials->CreateMaterial( "__sc_warp_bouter_v23", kv );
-	}
-	if ( !s_pMatBeamMid )
-	{
-		KeyValues *kv = new KeyValues( "UnlitGeneric" );
-		kv->SetString( "$basetexture", "sprites/physbeam" );
-		kv->SetInt( "$additive", 1 );
-		kv->SetInt( "$vertexcolor", 1 );
-		kv->SetInt( "$vertexalpha", 1 );
-		kv->SetInt( "$nocull", 1 );
-		s_pMatBeamMid = materials->CreateMaterial( "__sc_warp_bmid_v23", kv );
-	}
-	if ( !s_pMatBeamCore )
-	{
-		KeyValues *kv = new KeyValues( "UnlitGeneric" );
-		kv->SetString( "$basetexture", "sprites/laserbeam" );
-		kv->SetInt( "$additive", 1 );
-		kv->SetInt( "$vertexcolor", 1 );
-		kv->SetInt( "$vertexalpha", 1 );
-		kv->SetInt( "$nocull", 1 );
-		s_pMatBeamCore = materials->CreateMaterial( "__sc_warp_bcore_v23", kv );
-	}
+	if ( !s_pMatDark )      s_pMatDark      = SC_MakeWarpMat( "__sc_warp_dark_v24",   "sprites/strider_blackball",   false );
+	if ( !s_pMatGlow )      s_pMatGlow      = SC_MakeWarpMat( "__sc_warp_glow_v24",   "sprites/glow01",              true );
+	if ( !s_pMatMuzzle )    s_pMatMuzzle    = SC_MakeWarpMat( "__sc_warp_muzzle_v24", "effects/strider_muzzle",      true );
+	if ( !s_pMatBeamOuter ) s_pMatBeamOuter = SC_MakeWarpMat( "__sc_warp_bouter_v24", "effects/blueblacklargebeam",  true );
+	if ( !s_pMatBeamMid )   s_pMatBeamMid   = SC_MakeWarpMat( "__sc_warp_bmid_v24",   "sprites/physbeam",            true );
+	if ( !s_pMatBeamCore )  s_pMatBeamCore  = SC_MakeWarpMat( "__sc_warp_bcore_v24",  "sprites/laserbeam",           true );
 
-	// Leve deslocamento para frente da boca do cano (entre 0.6 e 1.8 unidades) para envolver a ponta sem cortar na malha
-	Vector pDarkOut = vecMuzzle - camFwd * 0.45f;
-	Vector pDarkIn  = vecMuzzle - camFwd * 0.70f;
-	Vector pHaloOut = vecMuzzle - camFwd * 1.05f;
-	Vector pHaloMid = vecMuzzle - camFwd * 1.30f;
-	Vector pFlare   = vecMuzzle - camFwd * 1.50f;
-	Vector pCore    = vecMuzzle - camFwd * 1.70f;
+	// Todos os planos posicionados exatamente na boca do cano (ordem de profundidade atras -> frente)
+	Vector pDarkOut = vecMuzzle + camFwd * 0.80f;
+	Vector pDarkIn  = vecMuzzle + camFwd * 0.65f;
+	Vector pHaloOut = vecMuzzle + camFwd * 0.50f;
+	Vector pHaloMid = vecMuzzle + camFwd * 0.36f;
+	Vector pFlare   = vecMuzzle + camFwd * 0.24f;
+	Vector pCore    = vecMuzzle + camFwd * 0.14f;
 
 	CMatRenderContextPtr pRC( materials );
 	pRC->MatrixMode( MATERIAL_MODEL );
@@ -3803,54 +3782,52 @@ static void SC_DrawAR2WarpCannonVMFX( C_BaseViewModel *pVM )
 
 	if ( iState == 1 )
 	{
-		float flChargeFrac = clamp( flEl / kChargeTime, 0.0f, 1.0f );
-
-		// 1) Vórtice sutil de sucção inicial (0.00s -> 0.55s) encolhendo para dentro do cano
-		if ( flEl < 0.55f )
-		{
-			float fP = clamp( flEl / 0.55f, 0.0f, 1.0f );
-			float flPSize = 3.2f * ( 1.0f - fP * 0.78f );
-			unsigned char aP = (unsigned char)clamp( (int)( sinf( fP * 3.14159f ) * 115.0f ), 0, 255 );
-			SC_DrawWarpBillboardMat( pRC, s_pMatMuzzle, pDarkOut, camRight, camUp, flPSize, -flEl * 3.8f, 20, 48, 175, aP );
-		}
-
-		// 2) Sombra suave e ampla estilo POV do Strider (cresce desde 0.04s e permanece ate o disparo!)
+		// 1) Sombra suave e ampla estilo POV do Strider (cresce desde 0.04s e permanece junta ate o disparo!)
 		if ( flEl >= 0.04f )
 		{
 			float fGrow = clamp( ( flEl - 0.04f ) / 0.68f, 0.0f, 1.0f );
 			float fHold = clamp( ( flEl - 0.72f ) / ( kChargeTime - 0.72f ), 0.0f, 1.0f );
-			float flSOut = ( flEl <= 0.72f ) ? ( 1.0f + fGrow * 3.6f ) : ( 4.6f + fHold * 0.55f );
-			float flSIn  = ( flEl <= 0.72f ) ? ( 0.6f + fGrow * 2.0f ) : ( 2.6f + fHold * 0.30f );
-			unsigned char aOut = (unsigned char)clamp( (int)( fGrow * 110.0f ), 0, 125 );
-			unsigned char aIn  = (unsigned char)clamp( (int)( fGrow * 175.0f ), 0, 185 );
+			float flSOut = ( flEl <= 0.72f ) ? ( 0.75f + fGrow * 2.15f ) : ( 2.90f + fHold * 0.35f );
+			float flSIn  = ( flEl <= 0.72f ) ? ( 0.45f + fGrow * 1.25f ) : ( 1.70f + fHold * 0.22f );
+			unsigned char aOut = (unsigned char)clamp( (int)( fGrow * 105.0f ), 0, 115 );
+			unsigned char aIn  = (unsigned char)clamp( (int)( fGrow * 165.0f ), 0, 175 );
 
-			SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkOut, camRight, camUp, flSOut, 0.0f, 4, 7, 18, aOut );
-			SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkIn,  camRight, camUp, flSIn,  0.0f, 2, 4, 14, aIn );
+			SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkOut, camRight, camUp, flSOut, 0.0f, 6, 10, 22, aOut );
+			SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkIn,  camRight, camUp, flSIn,  0.0f, 3, 6, 16,  aIn );
 		}
 
-		// 3) Feixe fino azul de mira saindo 100% do cano direto para a mira central (0.60s -> 1.55s)
-		if ( flEl >= 0.60f )
+		// 2) Sucção / vórtice inicial encolhendo para dentro do cano (0.00s -> 0.55s)
+		if ( flEl < 0.55f )
 		{
-			float fG = clamp( ( flEl - 0.60f ) / ( kChargeTime - 0.60f ), 0.0f, 1.0f );
+			float fP = clamp( flEl / 0.55f, 0.0f, 1.0f );
+			float flPSize = 2.40f * ( 1.0f - fP * 0.78f );
+			unsigned char aP = (unsigned char)clamp( (int)( sinf( fP * 3.14159f ) * 130.0f ), 0, 255 );
+			SC_DrawWarpBillboardMat( pRC, s_pMatMuzzle, pHaloOut, camRight, camUp, flPSize, -flEl * 4.2f, 28, 68, 225, aP );
+		}
+
+		// 3) Feixe fino azul de mira saindo 100% da boca da AR2 para o centro da mira (0.58s -> 1.55s)
+		if ( flEl >= 0.58f )
+		{
+			float fG = clamp( ( flEl - 0.58f ) / ( kChargeTime - 0.58f ), 0.0f, 1.0f );
 			trace_t trG;
 			UTIL_TraceLine( camPos, camPos + camFwd * 1500.0f, MASK_SHOT, pLocal, COLLISION_GROUP_NONE, &trG );
 			Vector vecAimEnd = camPos + camFwd * clamp( ( trG.endpos - camPos ).Length(), 36.0f, 1500.0f );
-			unsigned char aG = (unsigned char)clamp( (int)( 45.0f + fG * 145.0f ), 0, 210 );
-			SC_DrawWarpBeamMat( pRC, s_pMatBeamCore, vecMuzzle, vecAimEnd, camPos, camRight, 0.08f + fG * 0.06f, 0.14f + fG * 0.10f, -gpGlobals->curtime * 2.5f, 95, 165, 255, aG );
+			unsigned char aG = (unsigned char)clamp( (int)( 55.0f + fG * 155.0f ), 0, 220 );
+			SC_DrawWarpBeamMat( pRC, s_pMatBeamCore, vecMuzzle, vecAimEnd, camPos, camRight, 0.07f + fG * 0.05f, 0.12f + fG * 0.09f, -gpGlobals->curtime * 2.5f, 95, 168, 255, aG );
 		}
 
-		// 4) Aura azul royal ampla florescendo DENTRO da sombra (0.48s -> 1.55s, igual 00:02.500 -> 00:03.000 do POV do Strider)
+		// 4) Aura azul royal ampla florescendo DENTRO da sombra (0.48s -> 1.55s)
 		if ( flEl >= 0.48f )
 		{
 			float fB = clamp( ( flEl - 0.48f ) / ( kChargeTime - 0.48f ), 0.0f, 1.0f );
 			float fEase = fB * fB * ( 3.0f - 2.0f * fB );
-			float flHOut = 1.1f + fEase * 3.7f;
-			float flHMid = 0.55f + fEase * 1.95f;
-			unsigned char aHOut = (unsigned char)clamp( (int)( 12.0f + fEase * 218.0f ), 0, 235 );
-			unsigned char aHMid = (unsigned char)clamp( (int)( 15.0f + fEase * 235.0f ), 0, 250 );
+			float flHOut = 0.70f + fEase * 1.95f;
+			float flHMid = 0.35f + fEase * 1.05f;
+			unsigned char aHOut = (unsigned char)clamp( (int)( 14.0f + fEase * 212.0f ), 0, 230 );
+			unsigned char aHMid = (unsigned char)clamp( (int)( 18.0f + fEase * 228.0f ), 0, 248 );
 
-			SC_DrawWarpBillboardMat( pRC, s_pMatGlow, pHaloOut, camRight, camUp, flHOut, 0.0f, 18, 48, 255, aHOut );
-			SC_DrawWarpBillboardMat( pRC, s_pMatGlow, pHaloMid, camRight, camUp, flHMid, 0.0f, 68, 132, 255, aHMid );
+			SC_DrawWarpBillboardMat( pRC, s_pMatGlow, pHaloOut, camRight, camUp, flHOut, 0.0f, 18, 52, 255, aHOut );
+			SC_DrawWarpBillboardMat( pRC, s_pMatGlow, pHaloMid, camRight, camUp, flHMid, 0.0f, 72, 138, 255, aHMid );
 
 			if ( effects )
 			{
@@ -3859,8 +3836,8 @@ static void SC_DrawAR2WarpCannonVMFX( C_BaseViewModel *pVM )
 				{
 					dl->flags = 0; dl->minlight = 0.0f; dl->m_InnerAngle = 0.0f; dl->m_OuterAngle = 0.0f;
 					dl->origin = camPos + camFwd * 18.0f;
-					dl->color.r = (byte)( 20 + fEase * 22.0f );
-					dl->color.g = (byte)( 48 + fEase * 65.0f );
+					dl->color.r = (byte)( 20 + fEase * 24.0f );
+					dl->color.g = (byte)( 50 + fEase * 68.0f );
 					dl->color.b = 255;
 					dl->color.exponent = 1;
 					dl->radius = 75.0f + fEase * 95.0f;
@@ -3869,70 +3846,57 @@ static void SC_DrawAR2WarpCannonVMFX( C_BaseViewModel *pVM )
 			}
 		}
 
-		// 5) Clarão giratório + núcleo branco incandescente na ponta do cano (0.76s -> 1.55s)
-		if ( flEl >= 0.76f )
+		// 5) Clarão giratório + núcleo branco incandescente na ponta do cano (0.74s -> 1.55s)
+		if ( flEl >= 0.74f )
 		{
-			float fC = clamp( ( flEl - 0.76f ) / ( kChargeTime - 0.76f ), 0.0f, 1.0f );
-			float flFlS = 0.40f + fC * 1.15f;
-			float flCrS = 0.30f + fC * 0.98f;
-			unsigned char aFl = (unsigned char)clamp( (int)( 35.0f + fC * 220.0f ), 0, 255 );
-			unsigned char aCr = (unsigned char)clamp( (int)( 45.0f + fC * 210.0f ), 0, 255 );
+			float fC = clamp( ( flEl - 0.74f ) / ( kChargeTime - 0.74f ), 0.0f, 1.0f );
+			float flFlS = 0.24f + fC * 0.82f;
+			float flCrS = 0.18f + fC * 0.56f;
+			unsigned char aFl = (unsigned char)clamp( (int)( 40.0f + fC * 215.0f ), 0, 255 );
+			unsigned char aCr = (unsigned char)clamp( (int)( 50.0f + fC * 205.0f ), 0, 255 );
 
-			SC_DrawWarpBillboardMat( pRC, s_pMatMuzzle, pFlare, camRight, camUp, flFlS, gpGlobals->curtime * 2.4f, 135, 198, 255, aFl );
+			SC_DrawWarpBillboardMat( pRC, s_pMatMuzzle, pFlare, camRight, camUp, flFlS, gpGlobals->curtime * 2.4f, 138, 200, 255, aFl );
 			SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pCore,  camRight, camUp, flCrS, 0.0f, 255, 255, 255, aCr );
 		}
-		(void)flChargeFrac;
 	}
 	else if ( iState == 2 )
 	{
 		float flR = clamp( 1.0f - ( flEl / kCooldownTime ), 0.0f, 1.0f );
-		float flC = powf( flR, 1.35f );
-		float flD = powf( flR, 1.10f );
-		float flKick = ( flEl < 0.14f ) ? ( 1.0f + ( 1.0f - flEl / 0.14f ) * 0.25f ) : 1.0f;
+		float flC = powf( flR, 1.30f );
+		float flD = powf( flR, 1.05f );
+		float flKick = ( flEl < 0.16f ) ? ( 1.0f + ( 1.0f - flEl / 0.16f ) * 0.35f ) : 1.0f;
 
-		// 1) Sombra continua grudada no cano e se apaga gradualmente JUNTO com a energia azul (igual 00:03.500 -> 00:05.000 do Strider)
-		unsigned char aOut = (unsigned char)clamp( (int)( 110.0f * flD ), 0, 125 );
-		unsigned char aIn  = (unsigned char)clamp( (int)( 175.0f * flD ), 0, 185 );
-		SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkOut, camRight, camUp, 0.8f + flD * 4.35f, 0.0f, 4, 7, 18, aOut );
-		SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkIn,  camRight, camUp, 0.5f + flD * 2.40f, 0.0f, 2, 4, 14, aIn );
+		// 1) Sombra continua grudada no cano e vai se apagando suavemente JUNTO com a energia azul (igual POV do Strider)
+		unsigned char aOut = (unsigned char)clamp( (int)( 105.0f * flD ), 0, 115 );
+		unsigned char aIn  = (unsigned char)clamp( (int)( 165.0f * flD ), 0, 175 );
+		SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkOut, camRight, camUp, 0.45f + flD * 2.80f, 0.0f, 6, 10, 22, aOut );
+		SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkIn,  camRight, camUp, 0.28f + flD * 1.64f, 0.0f, 3, 6, 16,  aIn );
 
-		// 2) Feixe principal do disparo do Warp Cannon 100% grudado na boca da AR2 (0.00s -> 0.28s)
-		if ( flEl < 0.28f && s_pHx && s_pHy && s_pHz )
+		// 2) Feixe principal triplo do disparo do Warp Cannon 100% grudado na boca da AR2 (0.00s -> 0.30s)
+		if ( flEl < 0.30f && s_pHx && s_pHy && s_pHz )
 		{
 			Vector vecHit( s_pHx->GetFloat(), s_pHy->GetFloat(), s_pHz->GetFloat() );
 			Vector vecToHit = vecHit - camPos;
-			float flHitDist = vecToHit.Length();
-			Vector vecBeamEnd;
-			if ( flHitDist > 20.0f )
-			{
-				float dFwd   = DotProduct( vecToHit, camFwd );
-				float dRight = DotProduct( vecToHit, camRight ) * 0.72f;
-				float dUp    = DotProduct( vecToHit, camUp ) * 0.72f;
-				if ( dFwd < 24.0f ) dFwd = 24.0f;
-				Vector vecProj = ( camFwd * dFwd ) + ( camRight * dRight ) + ( camUp * dUp );
-				float flProjLen = vecProj.NormalizeInPlace();
-				vecBeamEnd = camPos + vecProj * clamp( flProjLen, 40.0f, 1500.0f );
-			}
-			else
-			{
-				vecBeamEnd = camPos + camFwd * 1200.0f;
-			}
+			float flHitDist = clamp( vecToHit.Length(), 48.0f, 1500.0f );
+			Vector vecBeamEnd = camPos + camFwd * flHitDist;
+			if ( vecToHit.NormalizeInPlace() > 0.01f && DotProduct( vecToHit, camFwd ) > 0.85f )
+				vecBeamEnd = camPos + vecToHit * flHitDist;
 
-			float fBO = clamp( 1.0f - ( flEl / 0.28f ), 0.0f, 1.0f );
-			float fBM = clamp( 1.0f - ( flEl / 0.22f ), 0.0f, 1.0f );
-			float fBC = clamp( 1.0f - ( flEl / 0.17f ), 0.0f, 1.0f );
+			float fBO = clamp( 1.0f - ( flEl / 0.30f ), 0.0f, 1.0f );
+			float fBM = clamp( 1.0f - ( flEl / 0.24f ), 0.0f, 1.0f );
+			float fBC = clamp( 1.0f - ( flEl / 0.18f ), 0.0f, 1.0f );
 			float flScr = -gpGlobals->curtime * 12.0f;
 
-			if ( fBO > 0.01f ) SC_DrawWarpBeamMat( pRC, s_pMatBeamOuter, vecMuzzle, vecBeamEnd, camPos, camRight, 1.6f * fBO, 11.5f * fBO, flScr,        70, 155, 255, (unsigned char)( 255.0f * fBO ) );
-			if ( fBM > 0.01f ) SC_DrawWarpBeamMat( pRC, s_pMatBeamMid,   vecMuzzle, vecBeamEnd, camPos, camRight, 0.95f * fBM, 6.8f * fBM, flScr * 1.4f, 55, 145, 255, (unsigned char)( 255.0f * fBM ) );
-			if ( fBC > 0.01f ) SC_DrawWarpBeamMat( pRC, s_pMatBeamCore,  vecMuzzle, vecBeamEnd, camPos, camRight, 0.45f * fBC, 3.0f * fBC, flScr * 1.8f, 255, 255, 255, (unsigned char)( 255.0f * fBC ) );
+			if ( fBO > 0.01f ) SC_DrawWarpBeamMat( pRC, s_pMatBeamOuter, vecMuzzle, vecBeamEnd, camPos, camRight, 1.80f * fBO, 14.0f * fBO, flScr,        70, 155, 255, (unsigned char)( 255.0f * fBO ) );
+			if ( fBM > 0.01f ) SC_DrawWarpBeamMat( pRC, s_pMatBeamMid,   vecMuzzle, vecBeamEnd, camPos, camRight, 1.05f * fBM,  8.5f * fBM, flScr * 1.4f, 55, 145, 255, (unsigned char)( 255.0f * fBM ) );
+			if ( fBC > 0.01f ) SC_DrawWarpBeamMat( pRC, s_pMatBeamCore,  vecMuzzle, vecBeamEnd, camPos, camRight, 0.50f * fBC,  3.8f * fBC, flScr * 1.8f, 255, 255, 255, (unsigned char)( 255.0f * fBC ) );
 		}
 
-		// 3) Energia azul + núcleo branco resfriando aos poucos na ponta da AR2
-		SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pHaloOut, camRight, camUp, ( 0.45f + flC * 4.35f ) * flKick, 0.0f, 18, 48, 255, (unsigned char)clamp( (int)( 230.0f * flC ), 0, 235 ) );
-		SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pHaloMid, camRight, camUp, ( 0.25f + flC * 2.25f ) * flKick, 0.0f, 68, 132, 255, (unsigned char)clamp( (int)( 245.0f * flC ), 0, 250 ) );
-		SC_DrawWarpBillboardMat( pRC, s_pMatMuzzle, pFlare,   camRight, camUp, ( 0.18f + flC * 1.35f ) * flKick, gpGlobals->curtime * 1.6f, 135, 198, 255, (unsigned char)clamp( (int)( 250.0f * flC ), 0, 255 ) );
-		SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pCore,    camRight, camUp, ( 0.14f + flC * 1.15f ) * flKick, 0.0f, 255, 255, 255, (unsigned char)clamp( (int)( 255.0f * flC * flR ), 0, 255 ) );
+		// 3) Energia azul + clarão + núcleo branco resfriando aos poucos na ponta da AR2
+		SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pHaloOut, camRight, camUp, ( 0.30f + flC * 2.35f ) * flKick, 0.0f, 18, 52, 255, (unsigned char)clamp( (int)( 225.0f * flC ), 0, 230 ) );
+		SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pHaloMid, camRight, camUp, ( 0.16f + flC * 1.24f ) * flKick, 0.0f, 72, 138, 255, (unsigned char)clamp( (int)( 242.0f * flC ), 0, 248 ) );
+		SC_DrawWarpBillboardMat( pRC, s_pMatMuzzle, pFlare,   camRight, camUp, ( 0.12f + flC * 0.94f ) * flKick, gpGlobals->curtime * 1.6f, 138, 200, 255, (unsigned char)clamp( (int)( 250.0f * flC ), 0, 255 ) );
+		SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pCore,    camRight, camUp, ( 0.10f + flC * 0.64f ) * flKick, 0.0f, 255, 255, 255, (unsigned char)clamp( (int)( 255.0f * flC * flR ), 0, 255 ) );
 
 		if ( effects && flEl < 1.15f )
 		{
@@ -4012,7 +3976,7 @@ for vmf in ("game/client/c_baseviewmodel.cpp", "game/shared/baseviewmodel_shared
     vmt = vmt[:m_dm2.start()] + warp_vm_fx_code + "\n" + vmt[m_dm2.start():m_dm2.end()] + guard_call + vmt[m_dm2.end():]
     with open(vmf, "w", encoding="utf-8") as f:
         f.write(vmt)
-    print(f"6.5/8 Warp Cannon V23 ViewModel Muzzle FX aplicado em {vmf}.")
+    print(f"6.5/8 Warp Cannon V24 ViewModel Muzzle FX aplicado em {vmf}.")
     warp_vm_patched = True
     break
 
@@ -5360,4 +5324,4 @@ if "class CModMenuFrame" not in cm_txt:
     cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
     with open(cm_path, "w", encoding="utf-8") as f:
         f.write(cm_txt)
-print("8/8 Cliente V23 ok.")
+print("8/8 Cliente V24 ok.")
