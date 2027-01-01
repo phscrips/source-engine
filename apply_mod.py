@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Super Combine V22 + Mod Menu Patcher (HL2 Android - AR2 Warp Cannon Escala/Sombra/Cooldown Fiel ao Strider)
+# Super Combine V23 + Mod Menu Patcher (HL2 Android - AR2 Warp Cannon 100% Grudado no Cano + Efeitos POV Strider)
 
 import glob, os, re, textwrap
 
@@ -28,7 +28,7 @@ for p in glob.glob("game/**/[Ss]prite.h", recursive=True):
     break
 
 # =====================================================================
-# 1) WARP CANNON V22 NA AR2 (ESCALA COMPACTA + SOMBRA SUAVE + APAGAMENTO GRADUAL NO DISPARO) EM weapon_ar2.h E weapon_ar2.cpp
+# 1) WARP CANNON V23 NA AR2 (SYNC CLIENTE VIEWMODEL MUZZLE 100% GRUDADO) EM weapon_ar2.h E weapon_ar2.cpp
 # =====================================================================
 has_native_concussive = False
 wscript_txt = ""
@@ -86,7 +86,7 @@ with open(cpp_path, "r", encoding="utf-8", errors="ignore") as f:
 txt = re.sub(r'#include\s+"[Ss]prite\.h"\s*\n?', '', txt)
 txt = re.sub(r'extern\s+void\s+CreateConcussiveBlast\s*\([^;]*\)\s*;', '', txt)
 txt = re.sub(r'#define\s+(?:WARP_|HAS_NATIVE_CONCUSSIVE)[A-Z0-9_]*[^\n]*\n?', '', txt)
-txt = re.sub(r'ConVar\s+mod_warp_cannon\s*\([^;]*\)\s*;\s*\n?', '', txt)
+txt = re.sub(r'ConVar\s+mod_warp_(?:cannon|fx_\w+)\s*\([^;]*\)\s*;\s*\n?', '', txt)
 txt = re.sub(r'extern\s+ConVar\s+(?:mod_super_combine|mod_sc_shield)\s*;\s*\n?', '', txt)
 
 needed_includes = [
@@ -115,25 +115,17 @@ concussive_decl = (
 
 warp_defines = textwrap.dedent(r"""
 ConVar mod_warp_cannon( "mod_warp_cannon", "0", FCVAR_REPLICATED, "Ativa o Warp Cannon no tiro secundario da AR2" );
+ConVar mod_warp_fx_state( "mod_warp_fx_state", "0", FCVAR_REPLICATED, "Estado visual cliente do Warp Cannon (0=off, 1=charge, 2=cooldown)" );
+ConVar mod_warp_fx_time( "mod_warp_fx_time", "0", FCVAR_REPLICATED, "Timestamp do estado visual do Warp Cannon" );
+ConVar mod_warp_fx_hx( "mod_warp_fx_hx", "0", FCVAR_REPLICATED, "Impacto X do Warp Cannon" );
+ConVar mod_warp_fx_hy( "mod_warp_fx_hy", "0", FCVAR_REPLICATED, "Impacto Y do Warp Cannon" );
+ConVar mod_warp_fx_hz( "mod_warp_fx_hz", "0", FCVAR_REPLICATED, "Impacto Z do Warp Cannon" );
 extern ConVar mod_super_combine;
 extern ConVar mod_sc_shield;
 
 #define WARP_CHARGE_TIME    1.55f
-#define WARP_PINCH_END      0.55f
-#define WARP_DARK_START     0.05f
-#define WARP_DARK_PEAK      0.72f
-#define WARP_BLUE_START     0.55f
-#define WARP_PHASE2_START   0.80f
-#define WARP_COOLDOWN_TIME  1.65f
-#define WARP_LIGHT_FADE     1.05f
-#define WARP_BEAM_OUTER     "effects/blueblacklargebeam.vmt"
-#define WARP_BEAM_MID       "sprites/physbeam.vmt"
-#define WARP_BEAM_CORE      "sprites/laserbeam.vmt"
-#define WARP_MUZZLE_MAT     "effects/strider_muzzle.vmt"
+#define WARP_COOLDOWN_TIME  1.85f
 #define WARP_GLOW_MAT       "sprites/glow01.vmt"
-#define WARP_BLACK_MAT      "sprites/strider_blackball.vmt"
-#define WARP_BLACK_AURA_MAT "sprites/strider_blackball.vmt"
-#define WARP_PINCH_MAT      "effects/strider_pinch_dudv.vmt"
 #define WARP_BULGE_MAT      "effects/strider_bulge_dudv.vmt"
 """) + concussive_decl
 
@@ -185,16 +177,6 @@ if "sprites/strider_blackball.vmt" not in txt.split("CWeaponAR2::Precache", 1)[-
     txt = re.sub(r'(void\s+CWeaponAR2::Precache\s*\([^)]*\)\s*\{)', r'\1' + precache_add, txt, count=1)
 
 warp_toggle_code = textwrap.dedent(r"""
-static Vector GetWarpMuzzlePos( CBasePlayer *pPlayer )
-{
-	Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecForward, vecRight, vecUp;
-	pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
-	Vector vecMuzzle = vecSrc + ( vecForward * 26.0f ) + ( vecRight * 10.2f ) - ( vecUp * 7.0f );
-	trace_t trWall;
-	UTIL_TraceLine( vecSrc, vecMuzzle + ( vecForward * 5.5f ), MASK_SOLID_BRUSHONLY, pPlayer, COLLISION_GROUP_NONE, &trWall );
-	return ( trWall.fraction < 1.0f ) ? ( trWall.endpos - vecForward * 5.5f ) : vecMuzzle;
-}
-
 void CWeaponAR2::SecondaryAttack( void )
 {
 	if ( ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() ) || m_bShotDelayed ) return;
@@ -216,28 +198,31 @@ void CWeaponAR2::SecondaryAttack( void )
 void CWeaponAR2::StartWarpChargeEffect( CBasePlayer *pPlayer )
 {
 	StopWarpChargeEffect();
-	Vector vecForward, vecRight, vecUp; pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
-	CSprite *pPinch = CSprite::SpriteCreate( WARP_PINCH_MAT, GetWarpMuzzlePos( pPlayer ) + vecForward * 2.0f, false );
-	if ( pPinch ) { pPinch->SetMoveType( MOVETYPE_NONE ); pPinch->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pPinch->SetTransparency( kRenderTransAlpha, 255, 255, 255, 255, kRenderFxNone ); pPinch->SetScale( 0.065f ); m_hWarpPinchSprite = pPinch; }
+	mod_warp_fx_time.SetValue( gpGlobals->curtime );
+	mod_warp_fx_state.SetValue( 1 );
 }
 
 void CWeaponAR2::StopWarpChargeEffect( void )
 {
 	EHANDLE *handles[] = { &m_hWarpChargeSprite, &m_hWarpPinchSprite, &m_hWarpBlackSprite, &m_hWarpBlackAuraSprite, &m_hWarpHaloSprite, &m_hWarpMidHaloSprite, &m_hWarpCoreSprite, &m_hWarpGuideBeam, &m_hWarpLight };
 	for ( int i = 0; i < 9; i++ ) if ( handles[i]->Get() ) { UTIL_Remove( handles[i]->Get() ); *(handles[i]) = NULL; }
+	mod_warp_fx_state.SetValue( 0 );
 }
 
 void CWeaponAR2::UpdateWarpCannonEffects( void )
 {
 	CBasePlayer *pPlayer = ToBasePlayer( GetOwner() );
-	if ( !pPlayer ) return;
+	if ( !pPlayer || !pPlayer->IsAlive() )
+	{
+		if ( mod_warp_fx_state.GetInt() != 0 ) StopWarpChargeEffect();
+		m_bShotDelayed = false; m_bWarpShotActive = false; m_flWarpCooldownEnd = 0.0f;
+		return;
+	}
 	if ( mod_super_combine.GetBool() && mod_sc_shield.GetBool() && m_bShotDelayed )
 	{
 		m_bShotDelayed = false; if ( m_bWarpShotActive ) StopSound( "npc/strider/charging.wav" );
 		m_bWarpShotActive = false; m_flWarpCooldownEnd = 0.0f; StopWarpChargeEffect(); return;
 	}
-	Vector vecForward, vecRight, vecUp; pPlayer->EyeVectors( &vecForward, &vecRight, &vecUp );
-	Vector vecMuzzle = GetWarpMuzzlePos( pPlayer );
 	if ( m_bShotDelayed && m_bWarpShotActive )
 	{
 		float flElapsed = gpGlobals->curtime - m_flWarpChargeStart;
@@ -247,108 +232,13 @@ void CWeaponAR2::UpdateWarpCannonEffects( void )
 			float flI = clamp( flElapsed / WARP_CHARGE_TIME, 0.1f, 1.0f ) * 0.35f;
 			pPlayer->ViewPunch( QAngle( random->RandomFloat( -flI, flI ), random->RandomFloat( -flI, flI ), 0.0f ) );
 		}
-		if ( m_hWarpPinchSprite.Get() )
-		{
-			if ( flElapsed >= WARP_PINCH_END ) { UTIL_Remove( m_hWarpPinchSprite.Get() ); m_hWarpPinchSprite = NULL; }
-			else { CSprite *p = static_cast<CSprite*>( m_hWarpPinchSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.0f ); p->SetScale( 0.065f - clamp( flElapsed / WARP_PINCH_END, 0.0f, 1.0f ) * 0.052f ); }
-		}
-		// Sombra suave e proporcional ao cano da AR2 (translucida nas bordas, igual POV do Strider)
-		if ( flElapsed >= WARP_DARK_START )
-		{
-			if ( !m_bWarpDarkStarted )
-			{
-				m_bWarpDarkStarted = true;
-				CSprite *pBA = CSprite::SpriteCreate( WARP_BLACK_AURA_MAT, vecMuzzle + vecForward * 3.8f, false );
-				if ( pBA ) { pBA->SetMoveType( MOVETYPE_NONE ); pBA->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pBA->SetTransparency( kRenderTransTexture, 4, 6, 16, 10, kRenderFxNone ); pBA->SetBrightness( 10 ); pBA->SetScale( 0.07f ); m_hWarpBlackAuraSprite = pBA; }
-				CSprite *pB = CSprite::SpriteCreate( WARP_BLACK_MAT, vecMuzzle + vecForward * 3.2f, false );
-				if ( pB ) { pB->SetMoveType( MOVETYPE_NONE ); pB->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pB->SetTransparency( kRenderTransTexture, 4, 6, 16, 16, kRenderFxNone ); pB->SetBrightness( 16 ); pB->SetScale( 0.04f ); m_hWarpBlackSprite = pB; }
-			}
-			float flCS = 0.04f, flAS = 0.07f; int iCA = 16, iAA = 10;
-			if ( flElapsed <= WARP_DARK_PEAK )
-			{
-				float f = clamp( (flElapsed - WARP_DARK_START) / (WARP_DARK_PEAK - WARP_DARK_START), 0.0f, 1.0f );
-				flCS = 0.04f + f * 0.12f;
-				flAS = 0.07f + f * 0.17f;
-				iCA = (int)( 16.0f + f * 119.0f );
-				iAA = (int)( 10.0f + f * 55.0f );
-			}
-			else
-			{
-				float f = clamp( (flElapsed - WARP_DARK_PEAK) / (WARP_CHARGE_TIME - WARP_DARK_PEAK), 0.0f, 1.0f );
-				flCS = 0.16f + f * 0.03f;
-				flAS = 0.24f + f * 0.04f;
-				iCA = 135;
-				iAA = 65;
-			}
-			if ( m_hWarpBlackAuraSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackAuraSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 3.8f ); p->SetScale( flAS ); p->SetTransparency( kRenderTransTexture, 4, 6, 16, iAA, kRenderFxNone ); p->SetBrightness( iAA ); }
-			if ( m_hWarpBlackSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 3.2f ); p->SetScale( flCS ); p->SetTransparency( kRenderTransTexture, 4, 6, 16, iCA, kRenderFxNone ); p->SetBrightness( iCA ); }
-		}
-		// Energia azul compacta adaptada ao cano da AR2, crescendo em harmonia com a sombra
-		if ( flElapsed >= WARP_BLUE_START )
-		{
-			if ( !m_bWarpBlueStarted )
-			{
-				m_bWarpBlueStarted = true;
-				CSprite *pH = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + vecForward * 2.2f, false );
-				if ( pH ) { pH->SetMoveType( MOVETYPE_NONE ); pH->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pH->SetTransparency( kRenderTransAdd, 22, 52, 255, 14, kRenderFxNoDissipation ); pH->SetBrightness( 14 ); pH->SetScale( 0.10f ); m_hWarpHaloSprite = pH; }
-				CSprite *pMH = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle + vecForward * 1.4f, false );
-				if ( pMH ) { pMH->SetMoveType( MOVETYPE_NONE ); pMH->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pMH->SetTransparency( kRenderTransAdd, 60, 120, 255, 16, kRenderFxNoDissipation ); pMH->SetBrightness( 16 ); pMH->SetScale( 0.05f ); m_hWarpMidHaloSprite = pMH; }
-				CBaseEntity *pL = CreateEntityByName( "light_dynamic" );
-				if ( pL ) { pL->SetAbsOrigin( vecMuzzle + vecForward * 10.0f ); pL->KeyValue( "_light", "24 60 255 255" ); pL->KeyValue( "distance", "75" ); pL->KeyValue( "brightness", "1" ); pL->KeyValue( "style", "0" ); DispatchSpawn( pL ); pL->Activate(); pL->AcceptInput( "TurnOn", this, this, variant_t(), 0 ); m_hWarpLight = pL; }
-			}
-			float f = clamp( (flElapsed - WARP_BLUE_START) / (WARP_CHARGE_TIME - WARP_BLUE_START), 0.0f, 1.0f );
-			int iHBr  = (int)( 14.0f + clamp( f * 1.50f, 0.0f, 1.0f ) * 201.0f );
-			int iMHBr = (int)( 16.0f + clamp( f * 1.70f, 0.0f, 1.0f ) * 214.0f );
-			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.2f ); p->SetScale( 0.10f + f * 0.38f ); p->SetBrightness( iHBr ); }
-			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.4f ); p->SetScale( 0.05f + f * 0.19f ); p->SetBrightness( iMHBr ); }
-			if ( m_hWarpLight.Get() ) m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + vecForward * 10.0f );
-		}
-		if ( flElapsed >= WARP_PHASE2_START )
-		{
-			float f = clamp( (flElapsed - WARP_PHASE2_START) / (WARP_CHARGE_TIME - WARP_PHASE2_START), 0.0f, 1.0f );
-			if ( !m_bWarpPhase2Started )
-			{
-				m_bWarpPhase2Started = true;
-				CSprite *pFl = CSprite::SpriteCreate( WARP_MUZZLE_MAT, vecMuzzle + vecForward * 0.7f, false );
-				if ( pFl ) { pFl->SetMoveType( MOVETYPE_NONE ); pFl->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pFl->SetTransparency( kRenderTransAdd, 135, 195, 255, 45, kRenderFxNoDissipation ); pFl->SetBrightness( 45 ); pFl->SetScale( 0.04f ); m_hWarpChargeSprite = pFl; }
-				CSprite *pC = CSprite::SpriteCreate( WARP_GLOW_MAT, vecMuzzle, false );
-				if ( pC ) { pC->SetMoveType( MOVETYPE_NONE ); pC->AddEFlags( EFL_FORCE_CHECK_TRANSMIT ); pC->SetTransparency( kRenderTransAdd, 255, 255, 255, 55, kRenderFxNoDissipation ); pC->SetBrightness( 55 ); pC->SetScale( 0.035f ); m_hWarpCoreSprite = pC; }
-				Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecAim = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT ); trace_t tr;
-				UTIL_TraceLine( vecSrc, vecSrc + vecAim * MAX_TRACE_LENGTH, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
-				CBeam *pG = CBeam::BeamCreate( WARP_BEAM_CORE, 0.14f );
-				if ( pG ) { pG->PointsInit( vecMuzzle, tr.endpos ); pG->SetColor( 95, 160, 255 ); pG->SetBrightness( 155 ); pG->SetNoise( 0.0f ); pG->SetEndWidth( 0.18f ); m_hWarpGuideBeam = pG; }
-			}
-			int iFBr = (int)( 45.0f + clamp( f * 1.9f, 0.0f, 1.0f ) * 210.0f );
-			int iCBr = (int)( 55.0f + clamp( f * 2.0f, 0.0f, 1.0f ) * 200.0f );
-			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 0.7f ); p->SetScale( 0.04f + f * 0.10f ); p->SetBrightness( iFBr ); }
-			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.035f + f * 0.080f ); p->SetBrightness( iCBr ); }
-			if ( m_hWarpGuideBeam.Get() ) { Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecAim = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT ); trace_t tr; UTIL_TraceLine( vecSrc, vecSrc + vecAim * MAX_TRACE_LENGTH, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr ); CBeam *pG = static_cast<CBeam*>( m_hWarpGuideBeam.Get() ); pG->SetStartPos( vecMuzzle ); pG->SetEndPos( tr.endpos ); pG->SetWidth( 0.14f + f * 0.08f ); pG->SetEndWidth( 0.18f + f * 0.10f ); }
-		}
 	}
 	else if ( m_flWarpCooldownEnd > 0.0f )
 	{
-		// Pos-disparo: SOMBRA e ENERGIA AZUL permanecem juntas no cano e vao encolhendo/apagando suavemente (igual POV do Strider)
-		float flTL = m_flWarpCooldownEnd - gpGlobals->curtime, flR = flTL / WARP_COOLDOWN_TIME;
-		if ( flR <= 0.0f ) { m_flWarpCooldownEnd = 0.0f; StopWarpChargeEffect(); }
-		else
+		if ( gpGlobals->curtime >= m_flWarpCooldownEnd )
 		{
-			flR = clamp( flR, 0.0f, 1.0f );
-			float flC = flR * ( 0.25f + 0.75f * flR );
-			float flD = flR * ( 0.45f + 0.55f * flR );
-			int iCA = clamp( (int)( 135.0f * flD ), 1, 135 );
-			int iAA = clamp( (int)( 65.0f * flD ), 1, 65 );
-			if ( m_hWarpBlackAuraSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackAuraSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 3.8f ); p->SetScale( 0.05f + flD * 0.23f ); p->SetTransparency( kRenderTransTexture, 4, 6, 16, iAA, kRenderFxNone ); p->SetBrightness( iAA ); }
-			if ( m_hWarpBlackSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpBlackSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 3.2f ); p->SetScale( 0.03f + flD * 0.16f ); p->SetTransparency( kRenderTransTexture, 4, 6, 16, iCA, kRenderFxNone ); p->SetBrightness( iCA ); }
-			if ( m_hWarpHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 2.2f ); p->SetScale( 0.04f + flC * 0.44f ); p->SetBrightness( (int)( 215.0f * flC ) ); }
-			if ( m_hWarpMidHaloSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpMidHaloSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 1.4f ); p->SetScale( 0.02f + flC * 0.22f ); p->SetBrightness( (int)( 230.0f * flC ) ); }
-			if ( m_hWarpChargeSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpChargeSprite.Get() ); p->SetAbsOrigin( vecMuzzle + vecForward * 0.7f ); p->SetScale( 0.015f + flC * 0.125f ); p->SetBrightness( (int)( 245.0f * flC ) ); }
-			if ( m_hWarpCoreSprite.Get() ) { CSprite *p = static_cast<CSprite*>( m_hWarpCoreSprite.Get() ); p->SetAbsOrigin( vecMuzzle ); p->SetScale( 0.015f + flC * 0.100f ); p->SetBrightness( (int)( 255.0f * flC ) ); }
-			if ( m_hWarpLight.Get() )
-			{
-				float flSF = WARP_COOLDOWN_TIME - flTL;
-				if ( flSF >= WARP_LIGHT_FADE ) { UTIL_Remove( m_hWarpLight.Get() ); m_hWarpLight = NULL; }
-				else { m_hWarpLight.Get()->SetAbsOrigin( vecMuzzle + vecForward * 10.0f ); variant_t vD; vD.SetFloat( 75.0f * ( 1.0f - clamp( flSF / WARP_LIGHT_FADE, 0.0f, 1.0f ) ) ); m_hWarpLight.Get()->AcceptInput( "distance", this, this, vD, 0 ); }
-			}
+			m_flWarpCooldownEnd = 0.0f;
+			StopWarpChargeEffect();
 		}
 	}
 }
@@ -376,21 +266,20 @@ void CWeaponAR2::DelayedAttack( void )
 
 void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
 {
-	// Mantem m_hWarpBlackSprite e m_hWarpBlackAuraSprite ativos para se apagarem juntos com a energia azul no cooldown
-	if ( m_hWarpPinchSprite.Get() ) { UTIL_Remove( m_hWarpPinchSprite.Get() ); m_hWarpPinchSprite = NULL; }
-	if ( m_hWarpGuideBeam.Get() ) { UTIL_Remove( m_hWarpGuideBeam.Get() ); m_hWarpGuideBeam = NULL; }
-	m_flWarpCooldownEnd = gpGlobals->curtime + WARP_COOLDOWN_TIME;
-
 	Vector vecSrc = pPlayer->Weapon_ShootPosition(), vecAim = pPlayer->GetAutoaimVector( AUTOAIM_SCALE_DEFAULT );
 	trace_t tr; UTIL_TraceLine( vecSrc, vecSrc + vecAim * MAX_TRACE_LENGTH, MASK_SHOT, pPlayer, COLLISION_GROUP_NONE, &tr );
+
+	// Sincroniza o estado de disparo/cooldown e ponto de impacto para o cliente renderizar tudo 100% grudado no cano da AR2
+	mod_warp_fx_hx.SetValue( tr.endpos.x );
+	mod_warp_fx_hy.SetValue( tr.endpos.y );
+	mod_warp_fx_hz.SetValue( tr.endpos.z );
+	mod_warp_fx_time.SetValue( gpGlobals->curtime );
+	mod_warp_fx_state.SetValue( 2 );
+	m_flWarpCooldownEnd = gpGlobals->curtime + WARP_COOLDOWN_TIME;
+
 	EmitSound( "npc/strider/fire.wav" ); SendWeaponAnim( ACT_VM_SECONDARYATTACK ); pPlayer->SetAnimation( PLAYER_ATTACK1 );
 	pPlayer->ViewPunch( QAngle( -9.5f, random->RandomFloat( -2.0f, 2.0f ), 0.0f ) ); pPlayer->ApplyAbsVelocityImpulse( -vecAim * 250.0f );
-	color32 wf = { 160, 200, 255, 35 }; UTIL_ScreenFade( pPlayer, wf, 0.16f, 0.0f, FFADE_IN );
-
-	Vector vecM = GetWarpMuzzlePos( pPlayer );
-	CBeam *pO = CBeam::BeamCreate( WARP_BEAM_OUTER, 5.5f ); if ( pO ) { pO->PointsInit( vecM, tr.endpos ); pO->SetColor( 75, 155, 255 ); pO->SetBrightness( 255 ); pO->SetNoise( 0.8f ); pO->SetEndWidth( 16.0f ); pO->LiveForTime( 0.26f ); }
-	CBeam *pM = CBeam::BeamCreate( WARP_BEAM_MID, 3.2f );   if ( pM ) { pM->PointsInit( vecM, tr.endpos ); pM->SetColor( 50, 130, 255 ); pM->SetBrightness( 255 ); pM->SetNoise( 1.2f ); pM->SetEndWidth( 9.5f ); pM->LiveForTime( 0.21f ); }
-	CBeam *pC = CBeam::BeamCreate( WARP_BEAM_CORE, 1.6f );  if ( pC ) { pC->PointsInit( vecM, tr.endpos ); pC->SetColor( 255, 255, 255 ); pC->SetBrightness( 255 ); pC->SetNoise( 0.1f ); pC->SetEndWidth( 4.4f ); pC->LiveForTime( 0.16f ); }
+	color32 wf = { 160, 200, 255, 32 }; UTIL_ScreenFade( pPlayer, wf, 0.16f, 0.0f, FFADE_IN );
 
 #if HAS_NATIVE_CONCUSSIVE_BLAST
 	CreateConcussiveBlast( tr.endpos, tr.plane.normal, pPlayer, 1.0f );
@@ -415,7 +304,7 @@ void CWeaponAR2::FireWarpCannon( CBasePlayer *pPlayer )
 txt = txt.rstrip() + "\n\n" + warp_toggle_code + "\n"
 with open(cpp_path, "w", encoding="utf-8") as f:
     f.write(txt)
-print("1/8 weapon_ar2 V22 ok.")
+print("1/8 weapon_ar2 V23 ok.")
 
 # =====================================================================
 # 2) INFINITE AMMO 1 & 2 + BLOQUEIO DE TIRO NO ESCUDO
@@ -2905,6 +2794,7 @@ public:
 		mod_sc_summon_count.SetValue( 0 );
 		mod_sc_campaign_mode.SetValue( -1 );
 		mod_sc_shield.SetValue( 0 );
+		if ( cvar ) { ConVar *pWfx = cvar->FindVar( "mod_warp_fx_state" ); if ( pWfx ) pWfx->SetValue( 0 ); }
 		if ( gpGlobals && gpGlobals->eLoadType == MapLoad_Background )
 		{
 			mod_super_combine.SetValue( 0 );
@@ -3716,6 +3606,419 @@ inject_hud_color_swap("game/client/hud_numericdisplay.cpp", r'(void\s+CHudNumeri
 inject_hud_color_swap("game/client/hl2/hud_ammo.cpp", r'(void\s+CHudAmmo::Paint\s*\([^)]*\)\s*\{)', ["m_TextColor", "m_Ammo2Color"])
 inject_hud_color_swap("game/client/hl2/hud_suitpower.cpp", r'(void\s+CHudSuitPower::Paint\s*\([^)]*\)\s*\{)', ["m_AuxPowerColor"])
 inject_hud_color_swap("game/client/hl2/hud_weaponselection.cpp", r'(void\s+CHudWeaponSelection::Paint\s*\([^)]*\)\s*\{)', ["m_TextColor", "m_NumberColor", "m_SelectedFgColor", "m_SelectedBoxColor", "m_BoxColor"])
+# =====================================================================
+# 6.5) CLIENTE: WARP CANNON V23 100% GRUDADO NO CANO (ATTACHMENT MUZZLE) DA AR2
+# =====================================================================
+warp_vm_fx_code = textwrap.dedent(r"""
+#ifdef CLIENT_DLL
+static void SC_EmitWarpBillboard( CMeshBuilder &mb, const Vector &vecPos, const Vector &camRight, const Vector &camUp, float flHalfSize, float flRot, unsigned char r, unsigned char g, unsigned char b, unsigned char a )
+{
+	float cs = cosf( flRot ), sn = sinf( flRot );
+	Vector rV = ( camRight * cs + camUp * sn ) * flHalfSize;
+	Vector uV = ( -camRight * sn + camUp * cs ) * flHalfSize;
+	Vector p0 = vecPos - rV + uV;
+	Vector p1 = vecPos + rV + uV;
+	Vector p2 = vecPos + rV - uV;
+	Vector p3 = vecPos - rV - uV;
+	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, 0.0f, 0.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p1.x, p1.y, p1.z ); mb.TexCoord2f( 0, 1.0f, 0.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, 1.0f, 1.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p0.x, p0.y, p0.z ); mb.TexCoord2f( 0, 0.0f, 0.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p2.x, p2.y, p2.z ); mb.TexCoord2f( 0, 1.0f, 1.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( p3.x, p3.y, p3.z ); mb.TexCoord2f( 0, 0.0f, 1.0f ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+}
+
+static void SC_EmitWarpBeamRibbon( CMeshBuilder &mb, const Vector &pA, const Vector &pB, const Vector &camPos, const Vector &camRight, float wA, float wB, float flVScroll, unsigned char r, unsigned char g, unsigned char b, unsigned char a )
+{
+	Vector seg = pB - pA;
+	float flLen = seg.Length();
+	if ( flLen < 1.0f ) return;
+	Vector toCam = camPos - ( ( pA + pB ) * 0.5f );
+	Vector side = CrossProduct( seg, toCam );
+	if ( side.NormalizeInPlace() < 0.001f ) side = camRight;
+
+	Vector q0 = pA - side * wA;
+	Vector q1 = pA + side * wA;
+	Vector q2 = pB + side * wB;
+	Vector q3 = pB - side * wB;
+	float vTile = clamp( flLen / 128.0f, 1.0f, 12.0f );
+
+	mb.Position3f( q0.x, q0.y, q0.z ); mb.TexCoord2f( 0, 0.0f, flVScroll );         mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q1.x, q1.y, q1.z ); mb.TexCoord2f( 0, 1.0f, flVScroll );         mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q2.x, q2.y, q2.z ); mb.TexCoord2f( 0, 1.0f, flVScroll + vTile ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q0.x, q0.y, q0.z ); mb.TexCoord2f( 0, 0.0f, flVScroll );         mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q2.x, q2.y, q2.z ); mb.TexCoord2f( 0, 1.0f, flVScroll + vTile ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+	mb.Position3f( q3.x, q3.y, q3.z ); mb.TexCoord2f( 0, 0.0f, flVScroll + vTile ); mb.Color4ub( r, g, b, a ); mb.AdvanceVertex();
+}
+
+static void SC_DrawWarpBillboardMat( CMatRenderContextPtr &pRC, IMaterial *pMat, const Vector &vecPos, const Vector &camRight, const Vector &camUp, float flHalfSize, float flRot, unsigned char r, unsigned char g, unsigned char b, unsigned char a )
+{
+	if ( !pMat || pMat->IsErrorMaterial() || flHalfSize <= 0.005f || a == 0 ) return;
+	pRC->Bind( pMat );
+	IMesh *pMesh = pRC->GetDynamicMesh( true );
+	CMeshBuilder mb;
+	mb.Begin( pMesh, MATERIAL_TRIANGLES, 2 );
+	SC_EmitWarpBillboard( mb, vecPos, camRight, camUp, flHalfSize, flRot, r, g, b, a );
+	mb.End();
+	pMesh->Draw();
+}
+
+static void SC_DrawWarpBeamMat( CMatRenderContextPtr &pRC, IMaterial *pMat, const Vector &pA, const Vector &pB, const Vector &camPos, const Vector &camRight, float wA, float wB, float flVScroll, unsigned char r, unsigned char g, unsigned char b, unsigned char a )
+{
+	if ( !pMat || pMat->IsErrorMaterial() || a == 0 ) return;
+	pRC->Bind( pMat );
+	IMesh *pMesh = pRC->GetDynamicMesh( true );
+	CMeshBuilder mb;
+	mb.Begin( pMesh, MATERIAL_TRIANGLES, 2 );
+	SC_EmitWarpBeamRibbon( mb, pA, pB, camPos, camRight, wA, wB, flVScroll, r, g, b, a );
+	mb.End();
+	pMesh->Draw();
+}
+
+static void SC_DrawAR2WarpCannonVMFX( C_BaseViewModel *pVM )
+{
+	if ( !pVM || !materials || !cvar || !engine || !modelinfo ) return;
+	if ( pVM->IsEffectActive( EF_NODRAW ) || !pVM->GetModel() ) return;
+
+	static int s_iLastWarpFrame = -1;
+	if ( gpGlobals->framecount == s_iLastWarpFrame ) return;
+
+	static ConVar *s_pWC = NULL, *s_pSt = NULL, *s_pTm = NULL, *s_pHx = NULL, *s_pHy = NULL, *s_pHz = NULL;
+	if ( !s_pWC ) s_pWC = cvar->FindVar( "mod_warp_cannon" );
+	if ( !s_pSt ) s_pSt = cvar->FindVar( "mod_warp_fx_state" );
+	if ( !s_pTm ) s_pTm = cvar->FindVar( "mod_warp_fx_time" );
+	if ( !s_pHx ) s_pHx = cvar->FindVar( "mod_warp_fx_hx" );
+	if ( !s_pHy ) s_pHy = cvar->FindVar( "mod_warp_fx_hy" );
+	if ( !s_pHz ) s_pHz = cvar->FindVar( "mod_warp_fx_hz" );
+
+	if ( !s_pWC || !s_pWC->GetBool() || !s_pSt ) return;
+	int iState = s_pSt->GetInt();
+	if ( iState != 1 && iState != 2 ) return;
+
+	C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
+	if ( !pLocal || !pLocal->IsAlive() || pLocal->IsInAVehicle() ) return;
+	if ( pVM != pLocal->GetViewModel( 0 ) ) return;
+
+	const char *szMdl = modelinfo->GetModelName( pVM->GetModel() );
+	if ( !szMdl || Q_stristr( szMdl, "irifle" ) == NULL ) return;
+
+	float flEl = gpGlobals->curtime - ( s_pTm ? s_pTm->GetFloat() : gpGlobals->curtime );
+	if ( flEl < 0.0f ) flEl = 0.0f;
+	const float kChargeTime = 1.55f;
+	const float kCooldownTime = 1.85f;
+	if ( iState == 1 && flEl > ( kChargeTime + 0.50f ) ) return;
+	if ( iState == 2 && flEl >= kCooldownTime ) return;
+
+	s_iLastWarpFrame = gpGlobals->framecount;
+
+	// Le a posicao EXATA do attachment "muzzle" da AR2 no espaco nativo do ViewModel (0 ms de atraso, 100% grudado)
+	Vector vecMuzzle = vec3_origin;
+	QAngle angMuzzle = vec3_angle;
+	int iAtt = pVM->LookupAttachment( "muzzle" );
+	if ( iAtt <= 0 ) iAtt = 1;
+	bool bGotAtt = pVM->C_BaseAnimating::GetAttachment( iAtt, vecMuzzle, angMuzzle );
+
+	Vector camPos, camFwd, camRight, camUp;
+	__CAM_VECTORS_INIT__
+
+	if ( !bGotAtt )
+		vecMuzzle = camPos + camFwd * 21.0f + camRight * 7.8f - camUp * 5.2f;
+
+	// Materiais cliente-side com $vertexcolor/$vertexalpha garantidos no OpenGL ES Android
+	static IMaterial *s_pMatDark = NULL, *s_pMatGlow = NULL, *s_pMatMuzzle = NULL;
+	static IMaterial *s_pMatBeamOuter = NULL, *s_pMatBeamMid = NULL, *s_pMatBeamCore = NULL;
+	if ( !s_pMatDark )
+	{
+		KeyValues *kv = new KeyValues( "UnlitGeneric" );
+		kv->SetString( "$basetexture", "sprites/strider_blackball" );
+		kv->SetInt( "$translucent", 1 );
+		kv->SetInt( "$vertexcolor", 1 );
+		kv->SetInt( "$vertexalpha", 1 );
+		kv->SetInt( "$nocull", 1 );
+		s_pMatDark = materials->CreateMaterial( "__sc_warp_dark_v23", kv );
+	}
+	if ( !s_pMatGlow )
+	{
+		KeyValues *kv = new KeyValues( "UnlitGeneric" );
+		kv->SetString( "$basetexture", "sprites/glow01" );
+		kv->SetInt( "$additive", 1 );
+		kv->SetInt( "$vertexcolor", 1 );
+		kv->SetInt( "$vertexalpha", 1 );
+		kv->SetInt( "$nocull", 1 );
+		s_pMatGlow = materials->CreateMaterial( "__sc_warp_glow_v23", kv );
+	}
+	if ( !s_pMatMuzzle )
+	{
+		KeyValues *kv = new KeyValues( "UnlitGeneric" );
+		kv->SetString( "$basetexture", "effects/strider_muzzle" );
+		kv->SetInt( "$additive", 1 );
+		kv->SetInt( "$vertexcolor", 1 );
+		kv->SetInt( "$vertexalpha", 1 );
+		kv->SetInt( "$nocull", 1 );
+		s_pMatMuzzle = materials->CreateMaterial( "__sc_warp_muzzle_v23", kv );
+	}
+	if ( !s_pMatBeamOuter )
+	{
+		KeyValues *kv = new KeyValues( "UnlitGeneric" );
+		kv->SetString( "$basetexture", "effects/blueblacklargebeam" );
+		kv->SetInt( "$additive", 1 );
+		kv->SetInt( "$vertexcolor", 1 );
+		kv->SetInt( "$vertexalpha", 1 );
+		kv->SetInt( "$nocull", 1 );
+		s_pMatBeamOuter = materials->CreateMaterial( "__sc_warp_bouter_v23", kv );
+	}
+	if ( !s_pMatBeamMid )
+	{
+		KeyValues *kv = new KeyValues( "UnlitGeneric" );
+		kv->SetString( "$basetexture", "sprites/physbeam" );
+		kv->SetInt( "$additive", 1 );
+		kv->SetInt( "$vertexcolor", 1 );
+		kv->SetInt( "$vertexalpha", 1 );
+		kv->SetInt( "$nocull", 1 );
+		s_pMatBeamMid = materials->CreateMaterial( "__sc_warp_bmid_v23", kv );
+	}
+	if ( !s_pMatBeamCore )
+	{
+		KeyValues *kv = new KeyValues( "UnlitGeneric" );
+		kv->SetString( "$basetexture", "sprites/laserbeam" );
+		kv->SetInt( "$additive", 1 );
+		kv->SetInt( "$vertexcolor", 1 );
+		kv->SetInt( "$vertexalpha", 1 );
+		kv->SetInt( "$nocull", 1 );
+		s_pMatBeamCore = materials->CreateMaterial( "__sc_warp_bcore_v23", kv );
+	}
+
+	// Leve deslocamento para frente da boca do cano (entre 0.6 e 1.8 unidades) para envolver a ponta sem cortar na malha
+	Vector pDarkOut = vecMuzzle - camFwd * 0.45f;
+	Vector pDarkIn  = vecMuzzle - camFwd * 0.70f;
+	Vector pHaloOut = vecMuzzle - camFwd * 1.05f;
+	Vector pHaloMid = vecMuzzle - camFwd * 1.30f;
+	Vector pFlare   = vecMuzzle - camFwd * 1.50f;
+	Vector pCore    = vecMuzzle - camFwd * 1.70f;
+
+	CMatRenderContextPtr pRC( materials );
+	pRC->MatrixMode( MATERIAL_MODEL );
+	pRC->PushMatrix();
+	pRC->LoadIdentity();
+
+	if ( iState == 1 )
+	{
+		float flChargeFrac = clamp( flEl / kChargeTime, 0.0f, 1.0f );
+
+		// 1) Vórtice sutil de sucção inicial (0.00s -> 0.55s) encolhendo para dentro do cano
+		if ( flEl < 0.55f )
+		{
+			float fP = clamp( flEl / 0.55f, 0.0f, 1.0f );
+			float flPSize = 3.2f * ( 1.0f - fP * 0.78f );
+			unsigned char aP = (unsigned char)clamp( (int)( sinf( fP * 3.14159f ) * 115.0f ), 0, 255 );
+			SC_DrawWarpBillboardMat( pRC, s_pMatMuzzle, pDarkOut, camRight, camUp, flPSize, -flEl * 3.8f, 20, 48, 175, aP );
+		}
+
+		// 2) Sombra suave e ampla estilo POV do Strider (cresce desde 0.04s e permanece ate o disparo!)
+		if ( flEl >= 0.04f )
+		{
+			float fGrow = clamp( ( flEl - 0.04f ) / 0.68f, 0.0f, 1.0f );
+			float fHold = clamp( ( flEl - 0.72f ) / ( kChargeTime - 0.72f ), 0.0f, 1.0f );
+			float flSOut = ( flEl <= 0.72f ) ? ( 1.0f + fGrow * 3.6f ) : ( 4.6f + fHold * 0.55f );
+			float flSIn  = ( flEl <= 0.72f ) ? ( 0.6f + fGrow * 2.0f ) : ( 2.6f + fHold * 0.30f );
+			unsigned char aOut = (unsigned char)clamp( (int)( fGrow * 110.0f ), 0, 125 );
+			unsigned char aIn  = (unsigned char)clamp( (int)( fGrow * 175.0f ), 0, 185 );
+
+			SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkOut, camRight, camUp, flSOut, 0.0f, 4, 7, 18, aOut );
+			SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkIn,  camRight, camUp, flSIn,  0.0f, 2, 4, 14, aIn );
+		}
+
+		// 3) Feixe fino azul de mira saindo 100% do cano direto para a mira central (0.60s -> 1.55s)
+		if ( flEl >= 0.60f )
+		{
+			float fG = clamp( ( flEl - 0.60f ) / ( kChargeTime - 0.60f ), 0.0f, 1.0f );
+			trace_t trG;
+			UTIL_TraceLine( camPos, camPos + camFwd * 1500.0f, MASK_SHOT, pLocal, COLLISION_GROUP_NONE, &trG );
+			Vector vecAimEnd = camPos + camFwd * clamp( ( trG.endpos - camPos ).Length(), 36.0f, 1500.0f );
+			unsigned char aG = (unsigned char)clamp( (int)( 45.0f + fG * 145.0f ), 0, 210 );
+			SC_DrawWarpBeamMat( pRC, s_pMatBeamCore, vecMuzzle, vecAimEnd, camPos, camRight, 0.08f + fG * 0.06f, 0.14f + fG * 0.10f, -gpGlobals->curtime * 2.5f, 95, 165, 255, aG );
+		}
+
+		// 4) Aura azul royal ampla florescendo DENTRO da sombra (0.48s -> 1.55s, igual 00:02.500 -> 00:03.000 do POV do Strider)
+		if ( flEl >= 0.48f )
+		{
+			float fB = clamp( ( flEl - 0.48f ) / ( kChargeTime - 0.48f ), 0.0f, 1.0f );
+			float fEase = fB * fB * ( 3.0f - 2.0f * fB );
+			float flHOut = 1.1f + fEase * 3.7f;
+			float flHMid = 0.55f + fEase * 1.95f;
+			unsigned char aHOut = (unsigned char)clamp( (int)( 12.0f + fEase * 218.0f ), 0, 235 );
+			unsigned char aHMid = (unsigned char)clamp( (int)( 15.0f + fEase * 235.0f ), 0, 250 );
+
+			SC_DrawWarpBillboardMat( pRC, s_pMatGlow, pHaloOut, camRight, camUp, flHOut, 0.0f, 18, 48, 255, aHOut );
+			SC_DrawWarpBillboardMat( pRC, s_pMatGlow, pHaloMid, camRight, camUp, flHMid, 0.0f, 68, 132, 255, aHMid );
+
+			if ( effects )
+			{
+				dlight_t *dl = effects->CL_AllocDlight( 5456688 );
+				if ( dl )
+				{
+					dl->flags = 0; dl->minlight = 0.0f; dl->m_InnerAngle = 0.0f; dl->m_OuterAngle = 0.0f;
+					dl->origin = camPos + camFwd * 18.0f;
+					dl->color.r = (byte)( 20 + fEase * 22.0f );
+					dl->color.g = (byte)( 48 + fEase * 65.0f );
+					dl->color.b = 255;
+					dl->color.exponent = 1;
+					dl->radius = 75.0f + fEase * 95.0f;
+					dl->die = gpGlobals->curtime + 0.08f; dl->decay = 0.0f;
+				}
+			}
+		}
+
+		// 5) Clarão giratório + núcleo branco incandescente na ponta do cano (0.76s -> 1.55s)
+		if ( flEl >= 0.76f )
+		{
+			float fC = clamp( ( flEl - 0.76f ) / ( kChargeTime - 0.76f ), 0.0f, 1.0f );
+			float flFlS = 0.40f + fC * 1.15f;
+			float flCrS = 0.30f + fC * 0.98f;
+			unsigned char aFl = (unsigned char)clamp( (int)( 35.0f + fC * 220.0f ), 0, 255 );
+			unsigned char aCr = (unsigned char)clamp( (int)( 45.0f + fC * 210.0f ), 0, 255 );
+
+			SC_DrawWarpBillboardMat( pRC, s_pMatMuzzle, pFlare, camRight, camUp, flFlS, gpGlobals->curtime * 2.4f, 135, 198, 255, aFl );
+			SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pCore,  camRight, camUp, flCrS, 0.0f, 255, 255, 255, aCr );
+		}
+		(void)flChargeFrac;
+	}
+	else if ( iState == 2 )
+	{
+		float flR = clamp( 1.0f - ( flEl / kCooldownTime ), 0.0f, 1.0f );
+		float flC = powf( flR, 1.35f );
+		float flD = powf( flR, 1.10f );
+		float flKick = ( flEl < 0.14f ) ? ( 1.0f + ( 1.0f - flEl / 0.14f ) * 0.25f ) : 1.0f;
+
+		// 1) Sombra continua grudada no cano e se apaga gradualmente JUNTO com a energia azul (igual 00:03.500 -> 00:05.000 do Strider)
+		unsigned char aOut = (unsigned char)clamp( (int)( 110.0f * flD ), 0, 125 );
+		unsigned char aIn  = (unsigned char)clamp( (int)( 175.0f * flD ), 0, 185 );
+		SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkOut, camRight, camUp, 0.8f + flD * 4.35f, 0.0f, 4, 7, 18, aOut );
+		SC_DrawWarpBillboardMat( pRC, s_pMatDark, pDarkIn,  camRight, camUp, 0.5f + flD * 2.40f, 0.0f, 2, 4, 14, aIn );
+
+		// 2) Feixe principal do disparo do Warp Cannon 100% grudado na boca da AR2 (0.00s -> 0.28s)
+		if ( flEl < 0.28f && s_pHx && s_pHy && s_pHz )
+		{
+			Vector vecHit( s_pHx->GetFloat(), s_pHy->GetFloat(), s_pHz->GetFloat() );
+			Vector vecToHit = vecHit - camPos;
+			float flHitDist = vecToHit.Length();
+			Vector vecBeamEnd;
+			if ( flHitDist > 20.0f )
+			{
+				float dFwd   = DotProduct( vecToHit, camFwd );
+				float dRight = DotProduct( vecToHit, camRight ) * 0.72f;
+				float dUp    = DotProduct( vecToHit, camUp ) * 0.72f;
+				if ( dFwd < 24.0f ) dFwd = 24.0f;
+				Vector vecProj = ( camFwd * dFwd ) + ( camRight * dRight ) + ( camUp * dUp );
+				float flProjLen = vecProj.NormalizeInPlace();
+				vecBeamEnd = camPos + vecProj * clamp( flProjLen, 40.0f, 1500.0f );
+			}
+			else
+			{
+				vecBeamEnd = camPos + camFwd * 1200.0f;
+			}
+
+			float fBO = clamp( 1.0f - ( flEl / 0.28f ), 0.0f, 1.0f );
+			float fBM = clamp( 1.0f - ( flEl / 0.22f ), 0.0f, 1.0f );
+			float fBC = clamp( 1.0f - ( flEl / 0.17f ), 0.0f, 1.0f );
+			float flScr = -gpGlobals->curtime * 12.0f;
+
+			if ( fBO > 0.01f ) SC_DrawWarpBeamMat( pRC, s_pMatBeamOuter, vecMuzzle, vecBeamEnd, camPos, camRight, 1.6f * fBO, 11.5f * fBO, flScr,        70, 155, 255, (unsigned char)( 255.0f * fBO ) );
+			if ( fBM > 0.01f ) SC_DrawWarpBeamMat( pRC, s_pMatBeamMid,   vecMuzzle, vecBeamEnd, camPos, camRight, 0.95f * fBM, 6.8f * fBM, flScr * 1.4f, 55, 145, 255, (unsigned char)( 255.0f * fBM ) );
+			if ( fBC > 0.01f ) SC_DrawWarpBeamMat( pRC, s_pMatBeamCore,  vecMuzzle, vecBeamEnd, camPos, camRight, 0.45f * fBC, 3.0f * fBC, flScr * 1.8f, 255, 255, 255, (unsigned char)( 255.0f * fBC ) );
+		}
+
+		// 3) Energia azul + núcleo branco resfriando aos poucos na ponta da AR2
+		SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pHaloOut, camRight, camUp, ( 0.45f + flC * 4.35f ) * flKick, 0.0f, 18, 48, 255, (unsigned char)clamp( (int)( 230.0f * flC ), 0, 235 ) );
+		SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pHaloMid, camRight, camUp, ( 0.25f + flC * 2.25f ) * flKick, 0.0f, 68, 132, 255, (unsigned char)clamp( (int)( 245.0f * flC ), 0, 250 ) );
+		SC_DrawWarpBillboardMat( pRC, s_pMatMuzzle, pFlare,   camRight, camUp, ( 0.18f + flC * 1.35f ) * flKick, gpGlobals->curtime * 1.6f, 135, 198, 255, (unsigned char)clamp( (int)( 250.0f * flC ), 0, 255 ) );
+		SC_DrawWarpBillboardMat( pRC, s_pMatGlow,   pCore,    camRight, camUp, ( 0.14f + flC * 1.15f ) * flKick, 0.0f, 255, 255, 255, (unsigned char)clamp( (int)( 255.0f * flC * flR ), 0, 255 ) );
+
+		if ( effects && flEl < 1.15f )
+		{
+			float fL = clamp( 1.0f - ( flEl / 1.15f ), 0.0f, 1.0f );
+			dlight_t *dl = effects->CL_AllocDlight( 5456688 );
+			if ( dl )
+			{
+				dl->flags = 0; dl->minlight = 0.0f; dl->m_InnerAngle = 0.0f; dl->m_OuterAngle = 0.0f;
+				dl->origin = camPos + camFwd * 18.0f;
+				dl->color.r = (byte)( 36.0f * fL );
+				dl->color.g = (byte)( 105.0f * fL );
+				dl->color.b = (byte)( 255.0f * fL );
+				dl->color.exponent = 1;
+				dl->radius = 165.0f * fL;
+				dl->die = gpGlobals->curtime + 0.08f; dl->decay = 0.0f;
+			}
+		}
+	}
+
+	pRC->PopMatrix();
+}
+
+struct CSCWarpMuzzleDrawGuard
+{
+	C_BaseViewModel *m_pVM;
+	int m_iFlags;
+	CSCWarpMuzzleDrawGuard( C_BaseViewModel *pVM, int iFlags ) : m_pVM( pVM ), m_iFlags( iFlags ) {}
+	~CSCWarpMuzzleDrawGuard()
+	{
+		if ( !( m_iFlags & STUDIO_RENDER ) ) return;
+#ifdef STUDIO_SHADOWDEPTHTEXTURE
+		if ( m_iFlags & STUDIO_SHADOWDEPTHTEXTURE ) return;
+#endif
+		SC_DrawAR2WarpCannonVMFX( m_pVM );
+	}
+};
+#endif
+""")
+
+view_h_txt = open("game/client/view.h", "r", encoding="utf-8", errors="ignore").read() if os.path.exists("game/client/view.h") else ""
+if "CurrentViewForward(" in view_h_txt and "CurrentViewOrigin(" in view_h_txt:
+    cam_vec_init = "camPos = CurrentViewOrigin(); camFwd = CurrentViewForward(); camRight = CurrentViewRight(); camUp = CurrentViewUp();"
+elif "MainViewForward(" in view_h_txt and "MainViewOrigin(" in view_h_txt:
+    cam_vec_init = "camPos = MainViewOrigin(); camFwd = MainViewForward(); camRight = MainViewRight(); camUp = MainViewUp();"
+else:
+    cam_vec_init = "QAngle _scAng; engine->GetViewAngles( _scAng ); AngleVectors( _scAng, &camFwd, &camRight, &camUp ); camPos = pLocal->EyePosition();"
+
+warp_vm_fx_code = warp_vm_fx_code.replace("__CAM_VECTORS_INIT__", cam_vec_init)
+
+warp_vm_patched = False
+for vmf in ("game/client/c_baseviewmodel.cpp", "game/shared/baseviewmodel_shared.cpp"):
+    if not os.path.exists(vmf): continue
+    with open(vmf, "r", encoding="utf-8", errors="ignore") as f:
+        vmt = f.read()
+    m_dm = re.search(r'(int\s+(?:C_BaseViewModel|CBaseViewModel)::DrawModel\s*\(\s*int\s+(\w+)\s*\)\s*\{)', vmt)
+    if not m_dm: continue
+    if "CSCWarpMuzzleDrawGuard" in vmt:
+        warp_vm_patched = True
+        break
+    vm_incs = (
+        '#include "KeyValues.h"',
+        '#include "view.h"',
+        '#include "iefx.h"',
+        '#include "dlight.h"',
+        '#include "c_baseplayer.h"',
+        '#include "engine/ivmodelinfo.h"',
+        '#include "materialsystem/imesh.h"',
+        '#include "materialsystem/imaterial.h"',
+    )
+    miss_vm = [inc for inc in vm_incs if inc not in vmt]
+    if miss_vm:
+        inc_blk = "#ifdef CLIENT_DLL\n" + "\n".join(miss_vm) + "\n#endif\n" if "shared" in vmf else "\n".join(miss_vm) + "\n"
+        vmt = vmt.replace('#include "tier0/memdbgon.h"', inc_blk + '#include "tier0/memdbgon.h"', 1) if '#include "tier0/memdbgon.h"' in vmt else inc_blk + vmt
+    m_dm2 = re.search(r'(int\s+(?:C_BaseViewModel|CBaseViewModel)::DrawModel\s*\(\s*int\s+(\w+)\s*\)\s*\{)', vmt)
+    flg_param = m_dm2.group(2)
+    guard_call = f"\n#ifdef CLIENT_DLL\n\tCSCWarpMuzzleDrawGuard _scWarpMuzzleGuard( this, {flg_param} );\n#endif\n"
+    vmt = vmt[:m_dm2.start()] + warp_vm_fx_code + "\n" + vmt[m_dm2.start():m_dm2.end()] + guard_call + vmt[m_dm2.end():]
+    with open(vmf, "w", encoding="utf-8") as f:
+        f.write(vmt)
+    print(f"6.5/8 Warp Cannon V23 ViewModel Muzzle FX aplicado em {vmf}.")
+    warp_vm_patched = True
+    break
+
+if not warp_vm_patched:
+    raise RuntimeError("C_BaseViewModel::DrawModel nao encontrado em c_baseviewmodel.cpp ou baseviewmodel_shared.cpp")
+
 print("7/8 HUD azul-ciano ok.")
 
 # =====================================================================
@@ -5057,4 +5360,4 @@ if "class CModMenuFrame" not in cm_txt:
     cm_txt = cm_txt.rstrip() + "\n\n" + client_all_code + "\n"
     with open(cm_path, "w", encoding="utf-8") as f:
         f.write(cm_txt)
-print("8/8 Cliente V22 ok.")
+print("8/8 Cliente V23 ok.")
